@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Fitness Coach</title>
+</head>
+<body style="text-align:center">
+  <h2>AI Fitness Coach</h2>
+  <button id="start">เปิดกล้อง</button>
+  <p id="msg"></p>
+  <video id="cam" autoplay playsinline muted style="width:100%;max-width:480px"></video>
+  <script>
+    document.getElementById('start').onclick = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        document.getElementById('cam').srcObject = stream;
+      } catch (e) {
+        document.getElementById('msg').textContent = 'เปิดกล้องไม่ได้: ' + e.name;
+      }
+    };
+  </script>
+</body>
+</html>
