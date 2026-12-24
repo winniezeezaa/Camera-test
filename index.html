@@ -11,7 +11,12 @@
     .view { position:relative; transform:scaleX(-1); }
     video, canvas { width:100%; display:block; }
     #draw { position:absolute; top:0; left:0; }
-    #model { background:#000; border-radius:8px; }
+    #model { background:#050b16; border-radius:8px; }
+    .modes button { font-size:14px; padding:6px 10px; background:#475569; color:#fff; }
+    .modes button.active { background:#38bdf8; color:#000; }
+    .legend { font-size:12px; line-height:1.8; margin-top:6px; }
+    .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 4px 0 8px; }
+    .note { font-size:12px; color:#94a3b8; margin:4px 0 0; }
     button { font-size:18px; padding:10px 20px; margin:4px; border:0; border-radius:8px; }
     #count { font-size:64px; font-weight:bold; }
     .card { text-align:left; background:#334155; border-radius:8px; padding:8px 12px; margin-top:8px; }
@@ -31,8 +36,19 @@
       </div>
     </section>
     <section>
-      <h3>🦴 Motion Model</h3>
-      <div class="view"><canvas id="model"></canvas></div>
+      <h3>🦴 Bone &amp; Muscle Model</h3>
+      <div class="modes">
+        <button data-mode="both" class="active">Both</button>
+        <button data-mode="bones">Bones</button>
+        <button data-mode="muscles">Muscles</button>
+      </div>
+      <div class="view"><canvas id="model" width="600" height="800"></canvas></div>
+      <div class="legend">
+        <i style="background:#ef4444"></i>Quadriceps<i style="background:#a855f7"></i>Hamstrings
+        <i style="background:#ec4899"></i>Glutes<i style="background:#f97316"></i>Lower leg
+        <i style="background:#14b8a6"></i>Core &amp; back<i style="background:#3b82f6"></i>Chest &amp; arms
+      </div>
+      <p class="note">Simplified illustration that follows your pose. Muscle activity is not measured.</p>
     </section>
     <section>
       <h3>🤖 Analysis</h3>
@@ -73,6 +89,233 @@
     function angle(a, b, c) {
       let d = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x)) * 180 / Math.PI;
       return d > 180 ? 360 - d : d;
+    }
+
+    // ---------- Bone and muscle model (drawn from the pose points) ----------
+    let mode = 'both', smooth = null, view = null;
+    document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+      mode = b.dataset.mode;
+      document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('active', x === b));
+    });
+
+    const add = (a, b, s = 1) => ({ x: a.x + b.x * s, y: a.y + b.y * s });
+    const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const unit = (a, b) => { const d = dist(a, b) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; };
+
+    function drawBody(points, width, height) {
+      const g = modelCtx;
+      // smooth the points a little so the model does not shake
+      smooth = points.map((p, i) => {
+        const q = { x: p.x * width, y: p.y * height, z: p.z || 0, v: p.visibility ?? 1 };
+        return smooth ? { ...mix(smooth[i], q, 0.5), z: q.z, v: q.v } : q;
+      });
+      const P = smooth;
+      const hipMid = mix(P[23], P[24], 0.5), shMid = mix(P[11], P[12], 0.5);
+      const torso = dist(hipMid, shMid) || 1;
+      const thigh = (dist(P[23], P[25]) + dist(P[24], P[26])) / 2;
+      const shin = (dist(P[25], P[27]) + dist(P[26], P[28])) / 2;
+
+      // zoom so the body fills the panel; keep the feet on the floor
+      const target = {
+        k: model.height * 0.74 / ((torso + thigh + shin) * 1.2),
+        x: (P[27].x + P[28].x + hipMid.x + shMid.x) / 4,
+        y: Math.max(P[27].y, P[28].y, P[29].y, P[30].y)
+      };
+      view = view ? { k: view.k + (target.k - view.k) * 0.08, x: view.x + (target.x - view.x) * 0.15, y: view.y + (target.y - view.y) * 0.15 } : target;
+      const T = p => ({ x: (p.x - view.x) * view.k + model.width / 2, y: (p.y - view.y) * view.k + model.height * 0.93, z: p.z, v: p.v });
+      const q = P.map(T), hc = T(hipMid), sc = T(shMid);
+      const U = dist(hc, sc) || 1;   // body size unit = torso length
+
+      // side = 1 when you stand sideways, 0 when you face the camera
+      const side = Math.max(0, Math.min(1, (0.7 - dist(q[11], q[12]) / U) / 0.4));
+      const facing = Math.sign((q[31].x - q[29].x) + (q[32].x - q[30].x)) || 1;
+      // direction toward the front of the body, for a segment going downward
+      const front = (a, b) => { const d = unit(a, b); return { x: d.y * facing, y: -d.x * facing }; };
+      // point at position t along a segment, moved toward the front by "off"
+      const at = (a, b, t, off = 0) => add(mix(a, b, t), front(a, b), off * U);
+
+      function line(a, b, w, color) {
+        g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      }
+      function oval(c, rx, ry, rot, fill, edge = '#8b7d5a') {
+        g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = Math.max(1, U * 0.008);
+        g.beginPath(); g.ellipse(c.x, c.y, Math.max(1, rx), Math.max(1, ry), rot, 0, Math.PI * 2);
+        g.fill(); g.stroke();
+      }
+      const BONE = '#efe6c8';
+      function bone(a, b, w) {
+        line(a, b, w * U + 3, '#8b7d5a');
+        line(a, b, w * U, BONE);
+        for (const e of [a, b]) oval(e, w * U * 0.85, w * U * 0.85, 0, BONE);
+      }
+      function muscle(a, b, t0, t1, off, w, color) {
+        const s = at(a, b, t0, off * 0.4), e = at(a, b, t1, off * 0.4);
+        const n = front(a, b), mid = add(mix(a, b, (t0 + t1) / 2), n, off * U);
+        const c1 = add(mid, n, w * U), c2 = add(mid, n, -w * U);
+        line(at(a, b, Math.max(0, t0 - 0.08), off * 0.2), s, U * 0.022, '#e2e8f0');
+        line(e, at(a, b, Math.min(1, t1 + 0.08), off * 0.2), U * 0.022, '#e2e8f0');
+        g.beginPath(); g.moveTo(s.x, s.y);
+        g.quadraticCurveTo(c1.x, c1.y, e.x, e.y);
+        g.quadraticCurveTo(c2.x, c2.y, s.x, s.y);
+        const alpha = g.globalAlpha;
+        g.globalAlpha = alpha * (mode === 'both' ? 0.72 : 1);
+        g.fillStyle = color; g.fill();
+        g.strokeStyle = '#3f0d12'; g.lineWidth = 1.5; g.stroke();
+        // muscle fibres
+        g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1;
+        for (const f of [-0.55, 0, 0.55]) {
+          const c = add(mid, n, f * w * U);
+          g.beginPath(); g.moveTo(s.x, s.y); g.quadraticCurveTo(c.x, c.y, e.x, e.y); g.stroke();
+        }
+        g.globalAlpha = alpha;
+      }
+      const bones = mode !== 'muscles', muscles = mode !== 'bones';
+      const seen = (...ids) => ids.every(i => q[i].v > 0.3);
+
+      function leg(o) {   // o = 0 for left, 1 for right
+        const hip = q[23 + o], knee = q[25 + o], ankle = q[27 + o], heel = q[29 + o], toe = q[31 + o];
+        if (!seen(23 + o, 25 + o)) return;
+        const foot = seen(27 + o);
+        if (bones) {
+          bone(hip, knee, 0.075);
+          if (foot) {
+            bone(at(knee, ankle, 0.04, 0.012), at(knee, ankle, 0.97, 0.012), 0.055);   // tibia
+            bone(at(knee, ankle, 0.08, -0.055), at(knee, ankle, 1, -0.045), 0.022);    // fibula
+            bone(ankle, heel, 0.045);
+            for (const d of [-0.025, 0, 0.025]) line(add(ankle, { x: 0, y: d * U }), add(toe, { x: 0, y: d * U * 0.4 }), U * 0.018, BONE);
+            line(heel, toe, U * 0.022, BONE);
+          }
+        }
+        if (muscles) {
+          if (side > 0.3) muscle(hip, knee, 0.12, 0.9, -0.11 * side, 0.12, '#a855f7');   // hamstrings
+          muscle(hip, knee, 0.08, 0.9, 0.11 * side - 0.05 * (1 - side), 0.11, '#ef4444');   // quadriceps
+          muscle(hip, knee, 0.2, 0.94, 0.07 * side + 0.06 * (1 - side), 0.08, '#dc2626');
+          if (foot) {
+            muscle(knee, ankle, 0.05, 0.68, -0.1 * side - 0.04 * (1 - side), 0.095, '#f97316');   // calf
+            muscle(knee, ankle, 0.08, 0.75, 0.065 * side + 0.05 * (1 - side), 0.045, '#fb923c');  // shin
+          }
+          // glutes
+          const back = front(hip, knee);
+          const c = add(mix(hip, knee, 0.08), back, -0.12 * side * U);
+          const alpha = g.globalAlpha;
+          g.globalAlpha = alpha * (mode === 'both' ? 0.72 : 1);
+          const d = unit(hip, knee);
+          oval(c, 0.17 * U, 0.12 * U, Math.atan2(d.y, d.x), '#ec4899', '#3f0d12');
+          g.globalAlpha = alpha;
+        }
+        if (bones) oval(at(knee, ankle, 0, 0.065 * side), U * 0.033, U * 0.042, 0, '#fff7da');   // kneecap
+      }
+
+      function arm(o) {
+        const sh = q[11 + o], el = q[13 + o], wr = q[15 + o], hand = q[19 + o];
+        if (!seen(11 + o, 13 + o)) return;
+        const low = seen(15 + o);
+        if (bones) {
+          bone(sh, el, 0.05);
+          if (low) {
+            bone(at(el, wr, 0.03, 0.022), at(el, wr, 0.97, 0.022), 0.022);
+            bone(at(el, wr, 0.03, -0.022), at(el, wr, 0.97, -0.022), 0.022);
+            const d = unit(wr, hand);
+            for (const f of [-0.35, -0.12, 0.12, 0.35]) {
+              const dir = { x: d.x - d.y * f, y: d.y + d.x * f };
+              line(wr, add(wr, dir, Math.max(dist(wr, hand), U * 0.12)), U * 0.016, BONE);
+            }
+          }
+        }
+        if (muscles) {
+          // the biceps looks thicker when the elbow bends
+          const bend = low ? (180 - angle(sh, el, wr)) / 180 : 0;
+          muscle(sh, el, 0.2, 0.93, -0.055, 0.06, '#2563eb');                  // triceps
+          muscle(sh, el, 0.25, 0.93, 0.055, 0.05 + 0.05 * bend, '#3b82f6');    // biceps
+          muscle(sh, el, 0.0, 0.42, 0, 0.11, '#60a5fa');                       // shoulder
+          if (low) {
+            muscle(el, wr, 0.02, 0.7, 0.03, 0.055, '#38bdf8');
+            muscle(el, wr, 0.02, 0.65, -0.03, 0.045, '#0ea5e9');
+          }
+        }
+      }
+
+      function trunk() {
+        const n = front(sc, hc), d = unit(sc, hc);
+        const rot = Math.atan2(d.y, d.x) - Math.PI / 2;
+        // spine with a natural curve
+        const spine = t => at(sc, hc, t, -(0.07 + 0.045 * Math.sin(t * Math.PI * 2)) * side);
+        if (muscles && side > 0.3) muscle(sc, hc, 0.05, 0.95, -0.17 * side, 0.09, '#0f766e');   // back
+        if (bones) {
+          // pelvis
+          const pc = at(sc, hc, 0.97, -0.02 * side);
+          oval(pc, U * (0.2 - 0.07 * side), U * 0.1, rot, BONE);
+          oval(add(pc, d, U * 0.02), U * 0.05, U * 0.035, rot, '#050b16');
+          if (side < 0.7) { line(q[23], pc, U * 0.05, BONE); line(q[24], pc, U * 0.05, BONE); }
+          // ribs
+          for (let i = 0; i < 7; i++) {
+            const t = 0.12 + i * 0.072, root = spine(t), size = Math.sin((i + 1.6) / 9 * Math.PI);
+            const tip = at(sc, hc, t + 0.13, 0.15 * size);
+            const ctrl = at(sc, hc, t - 0.01, 0.2 * size);
+            const half = { x: -n.x, y: -n.y };
+            g.strokeStyle = BONE; g.lineWidth = U * 0.022;
+            if (side > 0.5) {
+              g.beginPath(); g.moveTo(root.x, root.y); g.quadraticCurveTo(ctrl.x, ctrl.y, tip.x, tip.y); g.stroke();
+            } else {
+              for (const s of [-1, 1]) {
+                const c = add(root, half, s * 0.34 * size * U), e = add(mix(sc, hc, t + 0.11), half, s * 0.07 * U);
+                g.beginPath(); g.moveTo(root.x, root.y); g.quadraticCurveTo(c.x, c.y, e.x, e.y); g.stroke();
+              }
+            }
+          }
+          if (side <= 0.5) line(mix(sc, hc, 0.12), mix(sc, hc, 0.55), U * 0.045, BONE);   // breastbone
+          // vertebrae
+          for (let i = 0; i <= 16; i++) {
+            const t = i / 17 - 0.06;
+            oval(spine(t), U * (0.03 + i * 0.0012), U * 0.022, rot, BONE);
+          }
+          // collar bones and shoulder blades
+          for (const s of [11, 12]) {
+            line(spine(0.02), q[s], U * 0.03, BONE);
+            oval(mix(q[s], spine(0.2), 0.45), U * 0.045, U * 0.09, rot, 'rgba(239,230,200,0.7)');
+          }
+        }
+        if (muscles) {
+          // chest
+          if (side > 0.5) muscle(sc, hc, 0.04, 0.4, 0.16, 0.11, '#3b82f6');
+          else for (const i of [11, 12]) muscle(mix(sc, hc, 0.2), mix(q[i], hc, 0.08), 0.06, 0.9, 0, 0.17, '#3b82f6');
+          // abdominals
+          for (let i = 0; i < 4; i++) {
+            const t = 0.42 + i * 0.13;
+            const offs = side > 0.5 ? [0.11] : [-0.065, 0.065];
+            for (const off of offs) muscle(sc, hc, t, t + 0.12, off, side > 0.5 ? 0.05 : 0.085, '#14b8a6');
+          }
+        }
+      }
+
+      function head() {
+        const ears = mix(q[7], q[8], 0.5), r = U * 0.2;
+        const c = dist(ears, sc) > r ? ears : add(sc, unit(hc, sc), r * 1.5);
+        const dir = facing * side;
+        if (bones) {
+          line(at(sc, hc, 0, -0.06 * side), c, U * 0.06, BONE);   // neck
+          oval(add(c, { x: dir * r * 0.3, y: r * 0.65 }), r * 0.55, r * 0.3, 0, BONE);   // jaw
+          oval(c, r * 0.85, r * 0.9, 0, BONE);                                            // skull
+          if (side > 0.5) oval(add(c, { x: facing * r * 0.45, y: r * 0.1 }), r * 0.2, r * 0.22, 0, '#050b16');
+          else for (const s of [-1, 1]) oval(add(c, { x: s * r * 0.35, y: r * 0.1 }), r * 0.22, r * 0.2, 0, '#050b16');
+        } else {
+          oval(c, r * 0.85, r * 0.95, 0, '#64748b', '#cbd5e1');
+        }
+      }
+
+      // floor line
+      line({ x: 0, y: model.height * 0.945 }, { x: model.width, y: model.height * 0.945 }, 2, '#334155');
+      // draw the far side first, then the body, then the near side
+      const depth = o => q[11 + o].z + q[23 + o].z + q[25 + o].z;
+      const near = depth(0) <= depth(1) ? 0 : 1, far = 1 - near;
+      g.globalAlpha = 1 - 0.5 * side;
+      arm(far); leg(far);
+      g.globalAlpha = 1;
+      if (side <= 0.5) leg(near);
+      trunk(); head();
+      if (side > 0.5) leg(near);
+      arm(near);
     }
 
     function analyze(p) {
@@ -156,9 +399,6 @@
 
         msg.textContent = 'Ready';
         const drawer = new DrawingUtils(ctx);
-        const modelDrawer = new DrawingUtils(modelCtx);
-        // model shows torso, arms and legs only (no face points)
-        const bones = PoseLandmarker.POSE_CONNECTIONS.filter(c => c.start > 10 && c.end > 10);
         let lastTime = -1;
 
         function loop() {
@@ -166,20 +406,14 @@
             lastTime = video.currentTime;
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
-            model.width = video.videoWidth;
-            model.height = video.videoHeight;
             const result = pose.detectForVideo(video, performance.now());
             for (const points of result.landmarks) {
               drawer.drawConnectors(points, PoseLandmarker.POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 4 });
               drawer.drawLandmarks(points, { color: '#FF0000', radius: 4 });
-              modelDrawer.drawConnectors(points, bones, { color: '#38BDF8', lineWidth: 14 });
-              modelDrawer.drawLandmarks(points.slice(11), { color: '#FFFFFF', radius: 6 });
-              const head = points[0];
-              modelCtx.beginPath();
-              modelCtx.arc(head.x * model.width, head.y * model.height, model.height * 0.05, 0, 7);
-              modelCtx.fillStyle = '#38BDF8';
-              modelCtx.fill();
             }
+            modelCtx.clearRect(0, 0, model.width, model.height);
+            if (result.landmarks[0]) drawBody(result.landmarks[0], canvas.width, canvas.height);
+            else smooth = view = null;
             analyze(result.landmarks[0]);
           }
           requestAnimationFrame(loop);
