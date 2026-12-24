@@ -15,6 +15,9 @@
 <body>
   <h2>AI Fitness Coach</h2>
   <button id="start">เปิดกล้อง</button>
+  <h3>จำนวนครั้ง: <span id="count">0</span></h3>
+  <p>มุมเข่า: <span id="knee">-</span>°</p>
+  <h3 id="tip">หันข้างให้กล้อง แล้วยืนตรง</h3>
   <p id="msg"></p>
   <div id="box">
     <video id="cam" autoplay playsinline muted></video>
@@ -29,6 +32,58 @@
     const msg = document.getElementById('msg');
     const button = document.getElementById('start');
     const ctx = canvas.getContext('2d');
+
+    // เกณฑ์เริ่มต้น ปรับได้หลังทดสอบจริง
+    const STAND = 160;     // มุมเข่ามากกว่านี้ = ยืน
+    const START = 140;     // น้อยกว่านี้ = เริ่มย่อ
+    const DEEP = 100;      // น้อยกว่าหรือเท่านี้ = ลึกพอ
+    const LEAN = 50;       // ลำตัวเอนจากแนวตั้งเกินกี่องศา
+
+    let count = 0, squatting = false, lowest = 180, maxLean = 0;
+    const show = (id, text) => document.getElementById(id).textContent = text;
+
+    function angle(a, b, c) {
+      let d = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x)) * 180 / Math.PI;
+      return d > 180 ? 360 - d : d;
+    }
+
+    function analyze(p) {
+      // จุด: ไหล่ สะโพก เข่า ข้อเท้า (ซ้าย และ ขวา) เลือกข้างที่เห็นชัดกว่า
+      const score = ids => p ? Math.min(...ids.map(i => p[i].visibility)) : 0;
+      const left = [11, 23, 25, 27], right = [12, 24, 26, 28];
+      const side = score(left) >= score(right) ? left : right;
+      if (score(side) < 0.5) {
+        show('knee', '-');
+        show('tip', 'มองไม่เห็นครบ ให้เห็นตั้งแต่ไหล่ถึงเท้า');
+        squatting = false;
+        return;
+      }
+      const [shoulder, hip, knee, ankle] = side.map(i => ({ x: p[i].x * canvas.width, y: p[i].y * canvas.height }));
+      const k = angle(hip, knee, ankle);
+      const lean = Math.atan2(Math.abs(shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
+      show('knee', Math.round(k));
+
+      if (!squatting && k < START) {
+        squatting = true;
+        lowest = k;
+        maxLean = lean;
+        show('tip', 'กำลังย่อ...');
+      } else if (squatting) {
+        lowest = Math.min(lowest, k);
+        maxLean = Math.max(maxLean, lean);
+        if (k > STAND) {
+          squatting = false;
+          if (lowest > DEEP) {
+            show('tip', 'ยังไม่นับ ลองย่อลงอีกนิด');
+          } else {
+            show('count', ++count);
+            show('tip', maxLean > LEAN ? 'นับแล้ว ลองคุมลำตัวไม่ให้เอนมาก' : 'ดีมาก!');
+          }
+        }
+      } else if (document.getElementById('tip').textContent.startsWith('มองไม่เห็น')) {
+        show('tip', 'ยืนตรง แล้วเริ่มย่อได้');
+      }
+    }
 
     button.onclick = async () => {
       button.disabled = true;
@@ -46,6 +101,7 @@
           numPoses: 1
         });
 
+        msg.textContent = 'พร้อมแล้ว';
         const drawer = new DrawingUtils(ctx);
         let lastTime = -1;
 
@@ -59,7 +115,7 @@
               drawer.drawConnectors(points, PoseLandmarker.POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 4 });
               drawer.drawLandmarks(points, { color: '#FF0000', radius: 4 });
             }
-            msg.textContent = result.landmarks.length ? 'ตรวจเจอร่างกายแล้ว' : 'ไม่เจอร่างกาย ลองถอยออกจากกล้อง';
+            analyze(result.landmarks[0]);
           }
           requestAnimationFrame(loop);
         }
@@ -71,3 +127,4 @@
     };
   </script>
 </body>
+</html>
