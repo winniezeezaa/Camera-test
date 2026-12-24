@@ -77,4 +77,119 @@
 
     function analyze(p) {
       // shoulder, hip, knee, ankle, heel, toe (left and right): use the clearer side
-      const score = ids =>
+      const score = ids => p ? Math.min(...ids.slice(0, 4).map(i => p[i].visibility)) : 0;
+      const left = [11, 23, 25, 27, 29, 31], right = [12, 24, 26, 28, 30, 32];
+      const side = score(left) >= score(right) ? left : right;
+      if (score(side) < 0.5) {
+        show('knee', '-');
+        show('lean', '-');
+        feedback('Body not fully visible', 'The camera must see your shoulder, hip, knee and ankle', 'Step back and add more light');
+        squatting = false;
+        stand = null;
+        return;
+      }
+      const [shoulder, hip, knee, ankle, heel, toe] =
+        side.map(i => ({ x: p[i].x * canvas.width, y: p[i].y * canvas.height }));
+      const k = angle(hip, knee, ankle);
+      // positive = forward lean, negative = backward (direction from heel to toe)
+      const facing = Math.sign(toe.x - heel.x) || 1;
+      const lean = Math.atan2(facing * (shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
+      show('knee', Math.round(k));
+      show('lean', Math.round(lean));
+
+      if (!squatting) {
+        if (k > STAND) {
+          stand = { y: hip.y, leg: dist(hip, knee) + dist(knee, ankle) };
+          if (document.getElementById('tip').textContent.startsWith('Body not')) feedback('Stand straight, then start squatting');
+        } else if (k < START && stand) {
+          squatting = true;
+          lowest = 180;
+          maxFront = maxBack = maxDrop = 0;
+          feedback('Squatting...');
+        }
+      }
+      if (!squatting) return;
+
+      lowest = Math.min(lowest, k);
+      maxFront = Math.max(maxFront, lean);
+      maxBack = Math.max(maxBack, -lean);
+      maxDrop = Math.max(maxDrop, (hip.y - stand.y) / stand.leg);
+      if (k <= STAND) return;
+
+      squatting = false;
+      if (maxBack > BACK)
+        feedback('❌ Not counted: leaning backward', `Backward lean ${Math.round(maxBack)}° (limit ${BACK}°)`, 'Keep your torso upright and push your hips back as you lower');
+      else if (maxFront > FRONT)
+        feedback('❌ Not counted: bending too far forward', `Forward lean ${Math.round(maxFront)}° (limit ${FRONT}°)`, 'Lift your chest, look ahead and go slower');
+      else if (lowest > DEEP)
+        feedback('❌ Not counted: not deep enough', `Lowest knee angle ${Math.round(lowest)}° (target ${DEEP}° or less)`, 'Try going a little lower, as far as you can stay in control');
+      else if (maxDrop < DROP)
+        feedback('❌ Not counted: hips did not lower', 'Your knee bent but your hips barely moved down', 'Stand on both feet and sit your hips down and back');
+      else {
+        show('count', ++count);
+        feedback('✅ Passed the checked criteria', 'Depth and torso angle are within range', 'Keep a steady rhythm');
+      }
+    }
+
+    document.getElementById('reset').onclick = () => {
+      count = 0;
+      squatting = false;
+      show('count', 0);
+      feedback('Stand straight, then start squatting');
+    };
+
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        msg.textContent = 'Opening camera...';
+        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        await video.play();
+
+        msg.textContent = 'Loading AI (please wait)...';
+        const files = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+        const pose = await PoseLandmarker.createFromOptions(files, {
+          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task' },
+          runningMode: 'VIDEO',
+          numPoses: 1
+        });
+
+        msg.textContent = 'Ready';
+        const drawer = new DrawingUtils(ctx);
+        const modelDrawer = new DrawingUtils(modelCtx);
+        // model shows torso, arms and legs only (no face points)
+        const bones = PoseLandmarker.POSE_CONNECTIONS.filter(c => c.start > 10 && c.end > 10);
+        let lastTime = -1;
+
+        function loop() {
+          if (video.currentTime !== lastTime) {
+            lastTime = video.currentTime;
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            model.width = video.videoWidth;
+            model.height = video.videoHeight;
+            const result = pose.detectForVideo(video, performance.now());
+            for (const points of result.landmarks) {
+              drawer.drawConnectors(points, PoseLandmarker.POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 4 });
+              drawer.drawLandmarks(points, { color: '#FF0000', radius: 4 });
+              modelDrawer.drawConnectors(points, bones, { color: '#38BDF8', lineWidth: 14 });
+              modelDrawer.drawLandmarks(points.slice(11), { color: '#FFFFFF', radius: 6 });
+              const head = points[0];
+              modelCtx.beginPath();
+              modelCtx.arc(head.x * model.width, head.y * model.height, model.height * 0.05, 0, 7);
+              modelCtx.fillStyle = '#38BDF8';
+              modelCtx.fill();
+            }
+            analyze(result.landmarks[0]);
+          }
+          requestAnimationFrame(loop);
+        }
+        loop();
+      } catch (e) {
+        msg.textContent = 'Error: ' + e.message;
+        button.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>
