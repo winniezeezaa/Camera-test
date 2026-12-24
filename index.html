@@ -1,429 +1,625 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Fitness Coach</title>
-  <style>
-    body { margin:0; padding:12px; background:#0f172a; color:#fff; font-family:sans-serif; text-align:center; }
-    main { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); max-width:1200px; margin:auto; }
-    section { background:#1e293b; border-radius:12px; padding:12px; }
-    .view { position:relative; transform:scaleX(-1); }
-    video, canvas { width:100%; display:block; }
-    #draw { position:absolute; top:0; left:0; }
-    #model { background:#050b16; border-radius:8px; }
-    .modes button { font-size:14px; padding:6px 10px; background:#475569; color:#fff; }
-    .modes button.active { background:#38bdf8; color:#000; }
-    .legend { font-size:12px; line-height:1.8; margin-top:6px; }
-    .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 4px 0 8px; }
-    .note { font-size:12px; color:#94a3b8; margin:4px 0 0; }
-    button { font-size:18px; padding:10px 20px; margin:4px; border:0; border-radius:8px; }
-    #count { font-size:64px; font-weight:bold; }
-    .card { text-align:left; background:#334155; border-radius:8px; padding:8px 12px; margin-top:8px; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Fitness Coach</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; padding:14px; color:#e2f3ff; font-family:system-ui,sans-serif; min-height:100vh;
+    background:radial-gradient(circle at 20% 0%,#10305a 0,transparent 45%),radial-gradient(circle at 90% 10%,#3a1560 0,transparent 40%),#050914; }
+  header { text-align:center; margin-bottom:10px; }
+  h1 { margin:0; font-size:clamp(26px,5vw,44px); letter-spacing:2px; text-transform:uppercase;
+    background:linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6,#22d3ee); background-size:300%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:flow 6s linear infinite; }
+  @keyframes flow { to { background-position:300% 0; } }
+  .sub { color:#7dd3fc; font-size:13px; letter-spacing:3px; }
+  .bar { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:10px 0; }
+  button { font:600 15px system-ui,sans-serif; color:#e2f3ff; background:#13213d; border:1px solid #2b4a7a; border-radius:999px; padding:10px 18px; cursor:pointer; }
+  button.primary { background:linear-gradient(90deg,#0891b2,#7c3aed); border:0; box-shadow:0 0 22px #22d3ee66; }
+  button.active { background:#22d3ee; color:#04121c; }
+  button:disabled { opacity:.5; }
+  #msg { text-align:center; min-height:20px; margin:0 0 8px; color:#fbbf24; }
+  main { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); max-width:1320px; margin:auto; align-items:start; }
+  section { background:linear-gradient(160deg,#0f1b33dd,#0a1122dd); border:1px solid #22d3ee44; border-radius:18px; padding:12px; box-shadow:0 0 30px #0ea5e922, inset 0 0 40px #0ea5e911; }
+  h3 { margin:0 0 8px; font-size:13px; letter-spacing:3px; color:#7dd3fc; text-transform:uppercase; }
+  .view { position:relative; border-radius:12px; overflow:hidden; background:#02060f; }
+  #cambox { aspect-ratio:3/4; }
+  #cambox.mirror .layer { transform:scaleX(-1); }
+  .layer { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #model { display:block; width:100%; }
+  .badge { position:absolute; top:8px; left:8px; font-size:12px; padding:4px 10px; border-radius:999px; background:#000a; border:1px solid #22d3ee66; z-index:2; }
+  .scan { position:absolute; left:0; right:0; height:2px; background:linear-gradient(90deg,transparent,#22d3ee,transparent); box-shadow:0 0 16px #22d3ee; animation:scan 3.5s ease-in-out infinite; z-index:1; pointer-events:none; }
+  @keyframes scan { 0%,100% { top:2%; } 50% { top:97%; } }
+  .modes { display:flex; gap:6px; margin-bottom:8px; }
+  .modes button { font-size:13px; padding:5px 12px; }
+  .note { font-size:11px; color:#8aa4c8; margin:8px 0 0; }
+  .ring { --p:0; --c:#22d3ee; width:190px; height:190px; margin:4px auto; border-radius:50%; display:grid; place-items:center;
+    background:conic-gradient(var(--c) calc(var(--p)*1%),#17263f 0); box-shadow:0 0 34px #22d3ee33; }
+  .ring > div { width:160px; height:160px; border-radius:50%; background:#081022; display:grid; place-content:center; text-align:center; }
+  #count { font-size:76px; font-weight:800; line-height:1; }
+  .pop { animation:pop .6s; }
+  @keyframes pop { 40% { transform:scale(1.25); } }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:10px 0; text-align:center; }
+  .stats div { background:#111f3a; border-radius:12px; padding:8px 2px; font-size:11px; color:#8aa4c8; }
+  .stats b { display:block; font-size:22px; color:#e2f3ff; }
+  .result { border-radius:14px; padding:10px 14px; border:1px solid #2b4a7a; background:#111f3a; transition:.25s; }
+  .result.good { border-color:#22c55e; box-shadow:0 0 24px #22c55e66; }
+  .result.bad { border-color:#ef4444; box-shadow:0 0 24px #ef444466; }
+  #tip { font-weight:700; font-size:17px; }
+  .result small { display:block; margin-top:4px; color:#b6cbe8; }
+  .muscle { display:grid; grid-template-columns:110px 1fr 62px; gap:8px; align-items:center; font-size:12px; margin:7px 0; }
+  .track { height:10px; background:#17263f; border-radius:9px; overflow:hidden; }
+  .track i { display:block; height:100%; width:0; border-radius:9px; transition:width .15s; }
+  #history { min-height:26px; font-size:20px; margin-top:8px; }
+</style>
 </head>
 <body>
-  <h2>AI Fitness Coach: Squat</h2>
-  <button id="start">Start Camera</button>
-  <button id="reset">Reset Count</button>
-  <p id="msg"></p>
-  <main>
-    <section>
-      <h3>📷 Camera</h3>
-      <div class="view">
-        <video id="cam" autoplay playsinline muted></video>
-        <canvas id="draw"></canvas>
-      </div>
-    </section>
-    <section>
-      <h3>🦴 Bone &amp; Muscle Model</h3>
-      <div class="modes">
-        <button data-mode="both" class="active">Both</button>
-        <button data-mode="bones">Bones</button>
-        <button data-mode="muscles">Muscles</button>
-      </div>
-      <div class="view"><canvas id="model" width="600" height="800"></canvas></div>
-      <div class="legend">
-        <i style="background:#ef4444"></i>Quadriceps<i style="background:#a855f7"></i>Hamstrings
-        <i style="background:#ec4899"></i>Glutes<i style="background:#f97316"></i>Lower leg
-        <i style="background:#14b8a6"></i>Core &amp; back<i style="background:#3b82f6"></i>Chest &amp; arms
-      </div>
-      <p class="note">Simplified illustration that follows your pose. Muscle activity is not measured.</p>
-    </section>
-    <section>
-      <h3>🤖 Analysis</h3>
-      <div id="count">0</div>
-      <div>reps</div>
-      <p>Knee angle <span id="knee">-</span>° | Torso lean <span id="lean">-</span>°</p>
-      <div class="card"><b>Result:</b> <span id="tip">Turn sideways to the camera and stand straight</span></div>
-      <div class="card"><b>Why:</b> <span id="why">-</span></div>
-      <div class="card"><b>How to improve:</b> <span id="how">-</span></div>
-    </section>
-  </main>
-  <script type="module">
-    import { PoseLandmarker, FilesetResolver, DrawingUtils }
-      from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+<header>
+  <h1>AI Fitness Coach</h1>
+  <div class="sub">REAL-TIME SQUAT FORM ANALYSIS</div>
+</header>
+<div class="bar">
+  <button id="start" class="primary">▶ Start Camera</button>
+  <button id="flip">🔄 Flip Camera</button>
+  <button id="demo">✨ Demo Mode</button>
+  <button id="voice" class="active">🔊 Voice On</button>
+  <button id="reset">↺ Reset</button>
+</div>
+<p id="msg"></p>
+<main>
+  <section>
+    <h3>Live Pose Tracking</h3>
+    <div class="view mirror" id="cambox">
+      <span class="badge" id="badge">Camera off</span>
+      <div class="scan"></div>
+      <video id="cam" class="layer" autoplay playsinline muted></video>
+      <canvas id="draw" class="layer" width="480" height="640"></canvas>
+    </div>
+    <p class="note">🟢 Green = within the checked range &nbsp; 🔴 Red = form problem</p>
+  </section>
+  <section>
+    <h3>Muscle Hologram</h3>
+    <div class="modes">
+      <button data-mode="both" class="active">Both</button>
+      <button data-mode="muscles">Muscles</button>
+      <button data-mode="bones">Bones</button>
+    </div>
+    <div class="view"><canvas id="model" width="600" height="800"></canvas></div>
+    <p class="note">Brighter = muscle expected to work harder in this part of a squat. Estimated from your movement, not measured.</p>
+  </section>
+  <section>
+    <h3>AI Coach</h3>
+    <div class="ring" id="ring"><div><span id="count">0</span><span>GOOD REPS</span></div></div>
+    <div class="stats">
+      <div><b><span id="knee">-</span>°</b>KNEE ANGLE</div>
+      <div><b><span id="lean">-</span>°</b>TORSO LEAN</div>
+      <div><b id="acc">-</b>PASS RATE</div>
+    </div>
+    <div class="result" id="result">
+      <div id="tip">Press Start Camera, turn sideways and stand straight</div>
+      <small><b>Why:</b> <span id="why">-</span></small>
+      <small><b>How to improve:</b> <span id="how">-</span></small>
+    </div>
+    <div id="history"></div>
+    <h3 style="margin-top:10px">Muscle activity (estimated)</h3>
+    <div id="bars"></div>
+  </section>
+</main>
 
-    const video = document.getElementById('cam');
-    const canvas = document.getElementById('draw');
-    const msg = document.getElementById('msg');
-    const button = document.getElementById('start');
-    const ctx = canvas.getContext('2d');
-    const model = document.getElementById('model');
-    const modelCtx = model.getContext('2d');
+<script>
+const $ = id => document.getElementById(id);
+const video = $('cam'), canvas = $('draw'), ctx = canvas.getContext('2d');
+const model = $('model'), g = model.getContext('2d');
 
-    // Starting thresholds: adjust after real testing
-    const STAND = 160;     // knee angle above this = standing
-    const START = 140;     // below this = squat started
-    const DEEP = 100;      // this or lower = deep enough
-    const FRONT = 45;      // max forward lean in degrees
-    const BACK = 15;       // max backward lean in degrees
-    const DROP = 0.18;     // hips must drop at least 18% of leg length
+// Starting thresholds: adjust after real testing
+const STAND = 160;  // knee angle above this = standing
+const START = 140;  // below this = squat started
+const DEEP = 100;   // this or lower = deep enough
+const FRONT = 45;   // max forward lean in degrees
+const BACK = 15;    // max backward lean in degrees
+const DROP = 0.18;  // hips must drop at least 18% of leg length
 
-    let count = 0, squatting = false, stand = null;
-    let lowest, maxFront, maxBack, maxDrop;
-    const show = (id, text) => document.getElementById(id).textContent = text;
-    const feedback = (tip, why = '-', how = '-') => { show('tip', tip); show('why', why); show('how', how); };
-    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const MUSCLES = { quads: 'Quadriceps', glutes: 'Glutes', hams: 'Hamstrings', core: 'Core & back', calves: 'Calves' };
+let level = {}, mode = 'both', smooth = null, view = null;
+let count, attempts, squatting, stand, lowest, maxFront, maxBack, maxDrop, prevKnee, rising, faults, held, heldUntil;
 
-    function angle(a, b, c) {
-      let d = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x)) * 180 / Math.PI;
-      return d > 180 ? 360 - d : d;
+const show = (id, text) => $(id).textContent = text;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const add = (a, b, s = 1) => ({ x: a.x + b.x * s, y: a.y + b.y * s });
+const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+const unit = (a, b) => { const d = dist(a, b) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; };
+function angle(a, b, c) {
+  const d = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x)) * 180 / Math.PI;
+  return d > 180 ? 360 - d : d;
+}
+
+$('bars').innerHTML = Object.entries(MUSCLES).map(([k, n]) =>
+  `<div class="muscle"><span>${n}</span><span class="track"><i id="b-${k}"></i></span><b id="t-${k}">-</b></div>`).join('');
+
+function heat(v) {   // dim purple -> red -> orange -> yellow
+  const stops = [[0, [74, 62, 104]], [0.35, [190, 45, 90]], [0.65, [255, 78, 36]], [1, [255, 214, 60]]];
+  const i = stops.findIndex((s, n) => n && v <= s[0]);
+  const [a, ca] = stops[(i < 0 ? 3 : i) - 1], [b, cb] = stops[i < 0 ? 3 : i];
+  const t = clamp((v - a) / (b - a));
+  return `rgb(${ca.map((c, n) => Math.round(c + (cb[n] - c) * t))})`;
+}
+const word = v => v > 0.65 ? 'HIGH' : v > 0.35 ? 'MEDIUM' : 'LOW';
+function updateBars() {
+  for (const k in MUSCLES) {
+    const v = level[k] || 0;
+    $('b-' + k).style.width = v * 100 + '%';
+    $('b-' + k).style.background = heat(v);
+    show('t-' + k, level[k] === undefined ? '-' : word(v));
+  }
+}
+
+function speak(text) {
+  if (!$('voice').classList.contains('active') || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US';
+  speechSynthesis.speak(u);
+}
+function feedback(tip, why = '-', how = '-', kind = '') {
+  show('tip', tip); show('why', why); show('how', how);
+  $('result').className = 'result ' + kind;
+}
+function reset() {
+  count = attempts = 0; squatting = false; stand = null; prevKnee = 180; rising = false;
+  faults = {}; held = {}; heldUntil = 0; level = {};
+  show('count', 0); show('acc', '-'); show('history', ''); show('knee', '-'); show('lean', '-');
+  $('ring').style.setProperty('--p', 0);
+  feedback('Stand straight, then start squatting');
+  updateBars();
+}
+
+function finishRep() {
+  squatting = false;
+  attempts++;
+  let fail = null;
+  if (maxBack > BACK) fail = [{ torso: true }, 'Leaning backward', `Backward lean ${Math.round(maxBack)}° (limit ${BACK}°)`, 'Keep your torso upright and push your hips back as you lower', 'Do not lean back'];
+  else if (maxFront > FRONT) fail = [{ torso: true }, 'Bending too far forward', `Forward lean ${Math.round(maxFront)}° (limit ${FRONT}°)`, 'Lift your chest, look ahead and go slower', 'Chest up'];
+  else if (lowest > DEEP) fail = [{ leg: true }, 'Not deep enough', `Lowest knee angle ${Math.round(lowest)}° (target ${DEEP}° or less)`, 'Go a little lower, as far as you can stay in control', 'Go a little lower'];
+  else if (maxDrop < DROP) fail = [{ hip: true }, 'Hips did not lower', 'Your knee bent but your hips barely moved down', 'Stand on both feet and sit your hips down and back', 'Sit your hips down'];
+  if (fail) {
+    feedback('❌ Not counted: ' + fail[1], fail[2], fail[3], 'bad');
+    held = fail[0]; heldUntil = performance.now() + 2500;
+    speak(fail[4]);
+  } else {
+    show('count', ++count);
+    feedback('✅ Great rep!', 'Depth and torso angle are within range', 'Keep a steady rhythm', 'good');
+    $('count').classList.remove('pop'); void $('count').offsetWidth; $('count').classList.add('pop');
+    speak('Good rep. ' + count);
+  }
+  $('history').textContent += fail ? '❌' : '✅';
+  show('acc', Math.round(count / attempts * 100) + '%');
+}
+
+// points: 33 pose landmarks (0..1), width/height: frame size in pixels
+function analyze(points, width, height) {
+  const score = ids => points ? Math.min(...ids.slice(0, 4).map(i => points[i].visibility)) : 0;
+  const left = [11, 23, 25, 27, 29, 31], right = [12, 24, 26, 28, 30, 32];
+  const side = score(left) >= score(right) ? left : right;
+  if (score(side) < 0.5) {
+    show('knee', '-'); show('lean', '-');
+    feedback('Body not fully visible', 'The camera must see your shoulder, hip, knee and ankle', 'Step back and add more light');
+    squatting = false; stand = null; faults = {}; level = {};
+    updateBars();
+    return;
+  }
+  const [shoulder, hip, knee, ankle, heel, toe] = side.map(i => ({ x: points[i].x * width, y: points[i].y * height }));
+  const k = angle(hip, knee, ankle);
+  const facing = Math.sign(toe.x - heel.x) || 1;   // positive lean = forward
+  const lean = Math.atan2(facing * (shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
+  show('knee', Math.round(k)); show('lean', Math.round(lean));
+  if (k < prevKnee - 1.5) rising = false;
+  if (k > prevKnee + 1.5) rising = true;
+  prevKnee = k;
+
+  // estimated muscle work from depth, direction and torso lean
+  const d = clamp((170 - k) / 75);
+  level = {
+    quads: 0.12 + 0.85 * d,
+    glutes: 0.1 + d * (rising ? 0.88 : 0.6),
+    hams: 0.08 + d * (rising ? 0.45 : 0.3),
+    core: clamp(0.15 + 0.3 * d + 0.4 * clamp(lean / FRONT)),
+    calves: 0.1 + 0.3 * d
+  };
+  updateBars();
+  const depth = clamp((170 - k) / (170 - DEEP));
+  $('ring').style.setProperty('--p', depth * 100);
+  $('ring').style.setProperty('--c', k <= DEEP ? '#22c55e' : '#22d3ee');
+
+  if (!squatting) {
+    if (k > STAND) {
+      stand = { y: hip.y, leg: dist(hip, knee) + dist(knee, ankle) };
+      if ($('tip').textContent.startsWith('Body not')) feedback('Stand straight, then start squatting');
+    } else if (k < START && stand) {
+      squatting = true; lowest = 180; maxFront = maxBack = maxDrop = 0;
+      feedback('Squatting...', 'Keep going down with control');
     }
+  }
 
-    // ---------- Bone and muscle model (drawn from the pose points) ----------
-    let mode = 'both', smooth = null, view = null;
-    document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
-      mode = b.dataset.mode;
-      document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('active', x === b));
-    });
+  // live problems, shown in red while they happen
+  faults = {};
+  if (lean > FRONT || lean < -BACK) faults.torso = true;
+  if (squatting) {
+    lowest = Math.min(lowest, k);
+    maxFront = Math.max(maxFront, lean);
+    maxBack = Math.max(maxBack, -lean);
+    maxDrop = Math.max(maxDrop, (hip.y - stand.y) / stand.leg);
+    if (rising && lowest > DEEP && k > lowest + 10) faults.leg = true;   // coming up too early
+    if (k < 115 && maxDrop < DROP) faults.hip = true;
+    if (faults.torso) feedback('⚠️ Watch your back', lean > 0 ? 'Leaning too far forward' : 'Leaning backward', 'Keep your chest up', 'bad');
+    else if (faults.leg) feedback('⚠️ Not deep enough yet', `Target knee angle is ${DEEP}° or less`, 'Go a little lower next time, only as far as is comfortable', 'bad');
+    else if (k <= DEEP) feedback('🔥 Good depth! Now stand up', 'Knee angle reached the target', 'Push through your whole foot', 'good');
+    if (k > STAND) finishRep();
+  }
+}
 
-    const add = (a, b, s = 1) => ({ x: a.x + b.x * s, y: a.y + b.y * s });
-    const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-    const unit = (a, b) => { const d = dist(a, b) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; };
+// ---------- skeleton on the camera picture ----------
+const BONES = [[11,12,'torso'],[11,23,'torso'],[12,24,'torso'],[23,24,'hip'],[23,25,'leg'],[24,26,'leg'],[25,27,'leg'],[26,28,'leg'],
+  [27,29,'foot'],[29,31,'foot'],[28,30,'foot'],[30,32,'foot'],[11,13,'arm'],[13,15,'arm'],[12,14,'arm'],[14,16,'arm']];
+function drawSkeleton(points) {
+  const w = canvas.width, h = canvas.height, u = Math.max(w, h) / 640;
+  ctx.clearRect(0, 0, w, h);
+  if (!points) return;
+  const bad = performance.now() < heldUntil ? { ...held, ...faults } : faults;
+  const p = points.map(q => ({ x: q.x * w, y: q.y * h, v: q.visibility }));
+  const red = '#ff2d4d', green = '#2dffa6';
+  const badJoint = i => (bad.torso && (i === 11 || i === 12)) || ((bad.torso || bad.hip || bad.leg) && (i === 23 || i === 24)) || (bad.leg && (i === 25 || i === 26));
+  ctx.lineCap = 'round';
+  for (const [a, b, part] of BONES) {
+    if (p[a].v < 0.4 || p[b].v < 0.4) continue;
+    const c = bad[part] ? red : green;
+    ctx.strokeStyle = ctx.shadowColor = c; ctx.shadowBlur = 14 * u; ctx.lineWidth = (bad[part] ? 9 : 5) * u;
+    ctx.beginPath(); ctx.moveTo(p[a].x, p[a].y); ctx.lineTo(p[b].x, p[b].y); ctx.stroke();
+  }
+  for (const i of [11,12,13,14,15,16,23,24,25,26,27,28]) {
+    if (p[i].v < 0.4) continue;
+    const isBad = badJoint(i), r = (isBad ? 10 + 3 * Math.sin(performance.now() / 90) : 6) * u;
+    ctx.fillStyle = ctx.shadowColor = isBad ? red : '#ffffff'; ctx.shadowBlur = 18 * u;
+    ctx.beginPath(); ctx.arc(p[i].x, p[i].y, r, 0, 7); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+}
 
-    function drawBody(points, width, height) {
-      const g = modelCtx;
-      // smooth the points a little so the model does not shake
-      smooth = points.map((p, i) => {
-        const q = { x: p.x * width, y: p.y * height, z: p.z || 0, v: p.visibility ?? 1 };
-        return smooth ? { ...mix(smooth[i], q, 0.5), z: q.z, v: q.v } : q;
+// ---------- hologram body with muscles and bones ----------
+const body = document.createElement('canvas');
+body.width = 600; body.height = 800;
+const bg = body.getContext('2d');
+
+function drawStage() {
+  g.clearRect(0, 0, 600, 800);
+  g.strokeStyle = '#0ea5e91f'; g.lineWidth = 1;
+  for (let x = 0; x <= 600; x += 50) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 800); g.stroke(); }
+  for (let y = 0; y <= 800; y += 50) { g.beginPath(); g.moveTo(0, y); g.lineTo(600, y); g.stroke(); }
+  g.strokeStyle = '#22d3ee'; g.shadowColor = '#22d3ee'; g.shadowBlur = 20; g.lineWidth = 3;
+  for (const r of [150, 215]) { g.beginPath(); g.ellipse(300, 750, r, r * 0.14, 0, 0, 7); g.stroke(); }
+  g.shadowBlur = 0;
+}
+
+function drawModel(points, width, height) {
+  drawStage();
+  if (!points) {
+    smooth = view = null;
+    g.fillStyle = '#7dd3fc'; g.font = '22px system-ui'; g.textAlign = 'center';
+    g.fillText('Waiting for a person...', 300, 400);
+    return;
+  }
+  smooth = points.map((p, i) => {
+    const q = { x: (1 - p.x) * width, y: p.y * height, z: p.z || 0, v: p.visibility ?? 1 };   // mirrored like the camera
+    return smooth ? { ...mix(smooth[i], q, 0.5), z: q.z, v: q.v } : q;
+  });
+  const P = smooth;
+  const hipMid = mix(P[23], P[24], 0.5), shMid = mix(P[11], P[12], 0.5);
+  const torso = dist(hipMid, shMid) || 1;
+  const thigh = (dist(P[23], P[25]) + dist(P[24], P[26])) / 2;
+  const shin = (dist(P[25], P[27]) + dist(P[26], P[28])) / 2;
+  const target = { k: 505 / (torso + thigh + shin), x: (P[27].x + P[28].x + hipMid.x + shMid.x) / 4, y: Math.max(P[27].y, P[28].y, P[29].y, P[30].y) };
+  view = view ? { k: view.k + (target.k - view.k) * 0.08, x: view.x + (target.x - view.x) * 0.15, y: view.y + (target.y - view.y) * 0.15 } : target;
+  const q = P.map(p => ({ x: (p.x - view.x) * view.k + 300, y: (p.y - view.y) * view.k + 745, z: p.z, v: p.v }));
+  const hc = mix(q[23], q[24], 0.5), sc = mix(q[11], q[12], 0.5);
+  const U = dist(hc, sc) || 1;
+  const side = clamp((0.7 - dist(q[11], q[12]) / U) / 0.4);
+  const facing = Math.sign((q[31].x - q[29].x) + (q[32].x - q[30].x)) || 1;
+  const front = (a, b) => { const d = unit(a, b); return { x: d.y * facing, y: -d.x * facing }; };
+  const at = (a, b, t, off = 0) => add(mix(a, b, t), front(a, b), off * U);
+  const seen = (...ids) => ids.every(i => q[i].v > 0.3);
+  const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 140);
+  const bones = mode !== 'muscles', muscles = mode !== 'bones';
+  const anchors = {};
+
+  // 1) glass-like body shape
+  bg.clearRect(0, 0, 600, 800);
+  bg.fillStyle = '#38bdf8';
+  const limb = (a, b, ra, rb) => {
+    const d = unit(a, b), n = { x: -d.y, y: d.x };
+    bg.beginPath();
+    for (const [p, s] of [[add(a, n, ra * U), 0], [add(b, n, rb * U), 1], [add(b, n, -rb * U), 1], [add(a, n, -ra * U), 1]]) s ? bg.lineTo(p.x, p.y) : bg.moveTo(p.x, p.y);
+    bg.fill();
+    for (const [c, r] of [[a, ra], [b, rb]]) { bg.beginPath(); bg.arc(c.x, c.y, r * U, 0, 7); bg.fill(); }
+  };
+  for (const o of [0, 1]) {
+    if (seen(23 + o, 25 + o)) limb(q[23 + o], q[25 + o], 0.19, 0.1);
+    if (seen(25 + o, 27 + o)) { limb(q[25 + o], q[27 + o], 0.115, 0.055); limb(q[29 + o], q[31 + o], 0.05, 0.035); }
+    if (seen(11 + o, 13 + o)) limb(q[11 + o], q[13 + o], 0.11, 0.065);
+    if (seen(13 + o, 15 + o)) limb(q[13 + o], q[15 + o], 0.07, 0.04);
+  }
+  limb(sc, hc, 0.23 + 0.05 * (1 - side), 0.19);
+  if (side < 0.7) { limb(q[11], q[12], 0.12, 0.12); limb(q[23], q[24], 0.13, 0.13); }
+  const ears = mix(q[7], q[8], 0.5), R = U * 0.21;
+  const hd = dist(ears, sc) > R ? ears : add(sc, unit(hc, sc), R * 1.5);
+  limb(sc, hd, 0.09, 0.08);
+  bg.beginPath(); bg.arc(hd.x, hd.y, R, 0, 7); bg.fill();
+  g.save();
+  g.globalAlpha = 0.2; g.shadowColor = '#22d3ee'; g.shadowBlur = 30;
+  g.drawImage(body, 0, 0);
+  g.restore();
+
+  function line(a, b, w, color) {
+    g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  function oval(c, rx, ry, rot, fill, edge) {
+    g.fillStyle = fill; g.beginPath(); g.ellipse(c.x, c.y, Math.max(1, rx), Math.max(1, ry), rot, 0, 7); g.fill();
+    if (edge) { g.strokeStyle = edge; g.lineWidth = 1.2; g.stroke(); }
+  }
+  const BONE = mode === 'bones' ? '#f4ecd2' : '#cfd8e8';
+  function bone(a, b, w) {
+    line(a, b, w * U * 0.8, BONE);
+    for (const e of [a, b]) oval(e, w * U * 0.65, w * U * 0.65, 0, BONE);
+  }
+  function glow(v) { g.shadowColor = heat(v); g.shadowBlur = v > 0.35 ? 34 * v * pulse : 0; }
+  // key: which muscle group lights up (null = not a main squat muscle)
+  function muscle(a, b, t0, t1, off, w, key) {
+    const v = key ? (level[key] || 0.08) : 0.06;
+    const s = at(a, b, t0, off * 0.4), e = at(a, b, t1, off * 0.4);
+    const n = front(a, b), mid = add(mix(a, b, (t0 + t1) / 2), n, off * U);
+    const wide = w * (1 + 0.2 * v);
+    g.save();
+    line(at(a, b, Math.max(0, t0 - 0.07), off * 0.2), s, U * 0.018, '#dbeafe');
+    line(e, at(a, b, Math.min(1, t1 + 0.07), off * 0.2), U * 0.018, '#dbeafe');
+    glow(v);
+    g.beginPath(); g.moveTo(s.x, s.y);
+    const c1 = add(mid, n, wide * U), c2 = add(mid, n, -wide * U);
+    g.quadraticCurveTo(c1.x, c1.y, e.x, e.y); g.quadraticCurveTo(c2.x, c2.y, s.x, s.y);
+    const grad = g.createRadialGradient(mid.x, mid.y, 1, mid.x, mid.y, dist(s, e) / 2 + 1);
+    grad.addColorStop(0, heat(Math.min(1, v + 0.2))); grad.addColorStop(1, heat(v * 0.75));
+    g.fillStyle = grad; g.globalAlpha *= 0.93; g.fill();
+    g.shadowBlur = 0;
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1;
+    for (const f of [-0.55, 0, 0.55]) {
+      const c = add(mid, n, f * wide * U);
+      g.beginPath(); g.moveTo(s.x, s.y); g.quadraticCurveTo(c.x, c.y, e.x, e.y); g.stroke();
+    }
+    g.restore();
+  }
+
+  function leg(o, label) {
+    const hip = q[23 + o], knee = q[25 + o], ankle = q[27 + o], heel = q[29 + o], toe = q[31 + o];
+    if (!seen(23 + o, 25 + o)) return;
+    const foot = seen(27 + o);
+    if (bones) {
+      bone(hip, knee, 0.07);
+      if (foot) {
+        bone(at(knee, ankle, 0.04, 0.012), at(knee, ankle, 0.97, 0.012), 0.05);
+        bone(at(knee, ankle, 0.08, -0.05), at(knee, ankle, 1, -0.04), 0.022);
+        bone(ankle, heel, 0.045); line(ankle, toe, U * 0.03, BONE); line(heel, toe, U * 0.022, BONE);
+      }
+    }
+    if (muscles) {
+      const thighDir = unit(hip, knee);
+      const gc = add(mix(hip, knee, 0.08), front(hip, knee), -0.12 * side * U);
+      if (side > 0.3) muscle(hip, knee, 0.12, 0.9, -0.11 * side, 0.12, 'hams');
+      muscle(hip, knee, 0.08, 0.9, 0.11 * side - 0.05 * (1 - side), 0.13, 'quads');
+      muscle(hip, knee, 0.22, 0.94, 0.07 * side + 0.06 * (1 - side), 0.08, 'quads');
+      g.save(); glow(level.glutes || 0);
+      oval(gc, 0.18 * U, 0.13 * U, Math.atan2(thighDir.y, thighDir.x), heat(level.glutes || 0.08), 'rgba(255,255,255,0.4)');
+      g.restore();
+      if (foot) {
+        muscle(knee, ankle, 0.05, 0.68, -0.1 * side - 0.04 * (1 - side), 0.095, 'calves');
+        muscle(knee, ankle, 0.08, 0.75, 0.065 * side + 0.05 * (1 - side), 0.04, null);
+      }
+      if (label) {
+        anchors.quads = at(hip, knee, 0.55, 0.11 * side);
+        anchors.glutes = gc;
+        if (side > 0.3) anchors.hams = at(hip, knee, 0.55, -0.11 * side);
+        if (foot) anchors.calves = at(knee, ankle, 0.35, -0.08 * side);
+      }
+    }
+    if (bones) oval(at(knee, ankle, 0, 0.06 * side), U * 0.032, U * 0.042, 0, '#fff7da');
+  }
+
+  function arm(o) {
+    const sh = q[11 + o], el = q[13 + o], wr = q[15 + o], hand = q[19 + o];
+    if (!seen(11 + o, 13 + o)) return;
+    const low = seen(15 + o);
+    if (bones) {
+      bone(sh, el, 0.048);
+      if (low) { bone(at(el, wr, 0.03, 0.018), at(el, wr, 0.97, 0.018), 0.022); bone(at(el, wr, 0.03, -0.018), at(el, wr, 0.97, -0.018), 0.022); line(wr, hand, U * 0.035, BONE); }
+    }
+    if (muscles) {
+      muscle(sh, el, 0.2, 0.93, -0.045, 0.055, null);
+      muscle(sh, el, 0.25, 0.93, 0.045, 0.06, null);
+      muscle(sh, el, 0, 0.42, 0, 0.1, null);
+      if (low) muscle(el, wr, 0.02, 0.7, 0, 0.065, null);
+    }
+  }
+
+  function trunk() {
+    const n = front(sc, hc), d = unit(sc, hc), rot = Math.atan2(d.y, d.x) - Math.PI / 2;
+    const spine = t => at(sc, hc, t, -(0.07 + 0.045 * Math.sin(t * Math.PI * 2)) * side);
+    if (muscles && side > 0.3) muscle(sc, hc, 0.05, 0.95, -0.17 * side, 0.1, 'core');
+    if (bones) {
+      const pc = at(sc, hc, 0.97, -0.02 * side);
+      oval(pc, U * (0.19 - 0.07 * side), U * 0.09, rot, BONE);
+      if (side < 0.7) { line(q[23], pc, U * 0.045, BONE); line(q[24], pc, U * 0.045, BONE); }
+      g.strokeStyle = BONE; g.lineWidth = U * 0.018;
+      for (let i = 0; i < 7; i++) {
+        const t = 0.12 + i * 0.072, root = spine(t), size = Math.sin((i + 1.6) / 9 * Math.PI);
+        for (const s of side > 0.5 ? [0] : [-1, 1]) {
+          const c = s ? add(root, n, -s * 0.34 * size * U) : at(sc, hc, t - 0.01, 0.2 * size);
+          const e = s ? add(mix(sc, hc, t + 0.11), n, -s * 0.07 * U) : at(sc, hc, t + 0.13, 0.15 * size);
+          g.beginPath(); g.moveTo(root.x, root.y); g.quadraticCurveTo(c.x, c.y, e.x, e.y); g.stroke();
+        }
+      }
+      for (let i = 0; i <= 16; i++) { const t = i / 17 - 0.06; oval(spine(t), U * (0.028 + i * 0.0012), U * 0.022, rot, BONE); }
+      for (const s of [11, 12]) line(spine(0.02), q[s], U * 0.028, BONE);
+    }
+    if (muscles) {
+      if (side > 0.5) muscle(sc, hc, 0.04, 0.4, 0.16, 0.11, null);
+      else for (const i of [11, 12]) muscle(mix(sc, hc, 0.2), mix(q[i], hc, 0.08), 0.06, 0.9, 0, 0.17, null);
+      for (let i = 0; i < 4; i++) {
+        const t = 0.42 + i * 0.13;
+        for (const off of side > 0.5 ? [0.11] : [-0.065, 0.065]) muscle(sc, hc, t, t + 0.12, off, side > 0.5 ? 0.05 : 0.085, 'core');
+      }
+      anchors.core = at(sc, hc, 0.6, side > 0.5 ? -0.17 : 0);
+    }
+  }
+
+  function head() {
+    const dir = facing * side;
+    if (!bones) return;
+    line(at(sc, hc, 0, -0.06 * side), hd, U * 0.055, BONE);
+    oval(add(hd, { x: dir * R * 0.3, y: R * 0.6 }), R * 0.5, R * 0.27, 0, BONE);
+    oval(hd, R * 0.78, R * 0.82, 0, BONE);
+    for (const s of side > 0.5 ? [facing] : [-1, 1]) oval(add(hd, { x: s * R * 0.35, y: R * 0.08 }), R * 0.18, R * 0.2, 0, '#22d3ee');
+  }
+
+  const depthOf = o => q[11 + o].z + q[23 + o].z + q[25 + o].z;
+  const near = depthOf(0) <= depthOf(1) ? 0 : 1, far = 1 - near;
+  g.globalAlpha = 1 - 0.6 * side;
+  arm(far); leg(far);
+  g.globalAlpha = 1;
+  if (side <= 0.5) leg(near, true);
+  trunk(); head();
+  if (side > 0.5) leg(near, true);
+  arm(near);
+
+  // 2) name tags for the working muscles
+  const tags = Object.entries(anchors).filter(([k]) => (level[k] || 0) > 0.35).sort((a, b) => a[1].y - b[1].y);
+  const nextY = [0, 0];
+  for (const [key, p] of tags) {
+    const right = key === 'quads' ? facing > 0 : key === 'core' || key === 'glutes' || key === 'hams' || key === 'calves' ? facing < 0 : true;
+    const i = right ? 1 : 0, y = Math.max(p.y, nextY[i], 50);
+    nextY[i] = y + 58;
+    const x = right ? 432 : 12, color = heat(level[key]);
+    g.save();
+    g.shadowColor = color; g.shadowBlur = 12;
+    line(p, { x: right ? x : x + 156, y }, 2, color);
+    oval(p, 5, 5, 0, '#fff');
+    g.fillStyle = '#030a18ee'; g.fillRect(x, y - 24, 156, 48);
+    g.strokeStyle = color; g.strokeRect(x, y - 24, 156, 48);
+    g.shadowBlur = 0; g.textAlign = 'left';
+    g.fillStyle = '#fff'; g.font = 'bold 18px system-ui'; g.fillText(MUSCLES[key], x + 9, y - 3);
+    g.fillStyle = color; g.font = 'bold 15px system-ui'; g.fillText('● ' + word(level[key]), x + 9, y + 17);
+    g.restore();
+  }
+}
+
+function render(points, width, height) {
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  analyze(points, width, height);
+  drawSkeleton(points);
+  drawModel(points, width, height);
+}
+
+// ---------- demo mode: simulated squats (no camera needed) ----------
+function demoPose(depth, leanDeg) {
+  const W = 480, H = 640, L = 125, r = d => d * Math.PI / 180;
+  const ank = { x: 225, y: 560 }, sa = r(30 * depth), ta = r(88 * depth), la = r(leanDeg);
+  const knee = { x: ank.x + L * Math.sin(sa), y: ank.y - L * Math.cos(sa) };
+  const hip = { x: knee.x - L * Math.sin(ta), y: knee.y - L * Math.cos(ta) };
+  const sh = { x: hip.x + L * 1.2 * Math.sin(la), y: hip.y - L * 1.2 * Math.cos(la) };
+  const el = { x: sh.x + 12 + 60 * depth, y: sh.y + 90 - 65 * depth };
+  const wr = { x: el.x + 18 + 60 * depth, y: el.y + 72 - 68 * depth };
+  const pts = Array.from({ length: 33 }, () => ({ x: (sh.x + 8) / W, y: (sh.y - 55) / H, z: 0, visibility: 1 }));
+  const set = (i, p, o) => pts[i + o] = { x: (p.x + o * 7) / W, y: p.y / H, z: o * 0.1, visibility: 1 };
+  for (const o of [0, 1]) {
+    set(11, sh, o); set(13, el, o); set(15, wr, o); set(19, { x: wr.x + 14, y: wr.y + 4 }, o);
+    set(23, hip, o); set(25, knee, o); set(27, ank, o);
+    set(29, { x: ank.x - 16, y: 578 }, o); set(31, { x: ank.x + 48, y: 578 }, o);
+  }
+  return pts;
+}
+
+let demoOn = false, stream = null, pose = null, facingMode = 'user', lastTime = -1, demoStart = 0;
+const DEMO = [[1, 32], [1, 34], [0.62, 26], [1, 62]];   // [depth, lean]: two good, one shallow, one leaning
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (demoOn) {
+    const t = Math.max(0, now - demoStart) / 4200, [depth, lean] = DEMO[Math.floor(t) % DEMO.length];
+    const wave = clamp(Math.sin(clamp((t % 1 - 0.1) / 0.8) * Math.PI) * 1.15);
+    render(demoPose(depth * wave, 3 + (lean - 3) * wave), 480, 640);
+  } else if (stream && pose && video.readyState >= 2 && video.currentTime !== lastTime) {
+    lastTime = video.currentTime;
+    const result = pose.detectForVideo(video, performance.now());
+    render(result.landmarks[0], video.videoWidth, video.videoHeight);
+  }
+}
+
+function stopAll() {
+  demoOn = false; $('demo').classList.remove('active');
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null; smooth = view = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+async function startCamera() {
+  $('start').disabled = $('flip').disabled = $('demo').disabled = true;
+  try {
+    stopAll(); reset();
+    show('msg', 'Opening camera...');
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
+    video.srcObject = stream;
+    await video.play();
+    $('cambox').classList.toggle('mirror', facingMode === 'user');
+    $('cambox').style.aspectRatio = video.videoWidth + '/' + video.videoHeight;
+    if (!pose) {
+      show('msg', 'Loading AI model (please wait)...');
+      const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+      const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
+      pose = await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN + '/wasm'), {
+        baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task' },
+        runningMode: 'VIDEO', numPoses: 1
       });
-      const P = smooth;
-      const hipMid = mix(P[23], P[24], 0.5), shMid = mix(P[11], P[12], 0.5);
-      const torso = dist(hipMid, shMid) || 1;
-      const thigh = (dist(P[23], P[25]) + dist(P[24], P[26])) / 2;
-      const shin = (dist(P[25], P[27]) + dist(P[26], P[28])) / 2;
-
-      // zoom so the body fills the panel; keep the feet on the floor
-      const target = {
-        k: model.height * 0.74 / ((torso + thigh + shin) * 1.2),
-        x: (P[27].x + P[28].x + hipMid.x + shMid.x) / 4,
-        y: Math.max(P[27].y, P[28].y, P[29].y, P[30].y)
-      };
-      view = view ? { k: view.k + (target.k - view.k) * 0.08, x: view.x + (target.x - view.x) * 0.15, y: view.y + (target.y - view.y) * 0.15 } : target;
-      const T = p => ({ x: (p.x - view.x) * view.k + model.width / 2, y: (p.y - view.y) * view.k + model.height * 0.93, z: p.z, v: p.v });
-      const q = P.map(T), hc = T(hipMid), sc = T(shMid);
-      const U = dist(hc, sc) || 1;   // body size unit = torso length
-
-      // side = 1 when you stand sideways, 0 when you face the camera
-      const side = Math.max(0, Math.min(1, (0.7 - dist(q[11], q[12]) / U) / 0.4));
-      const facing = Math.sign((q[31].x - q[29].x) + (q[32].x - q[30].x)) || 1;
-      // direction toward the front of the body, for a segment going downward
-      const front = (a, b) => { const d = unit(a, b); return { x: d.y * facing, y: -d.x * facing }; };
-      // point at position t along a segment, moved toward the front by "off"
-      const at = (a, b, t, off = 0) => add(mix(a, b, t), front(a, b), off * U);
-
-      function line(a, b, w, color) {
-        g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round';
-        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
-      }
-      function oval(c, rx, ry, rot, fill, edge = '#8b7d5a') {
-        g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = Math.max(1, U * 0.008);
-        g.beginPath(); g.ellipse(c.x, c.y, Math.max(1, rx), Math.max(1, ry), rot, 0, Math.PI * 2);
-        g.fill(); g.stroke();
-      }
-      const BONE = '#efe6c8';
-      function bone(a, b, w) {
-        line(a, b, w * U + 3, '#8b7d5a');
-        line(a, b, w * U, BONE);
-        for (const e of [a, b]) oval(e, w * U * 0.85, w * U * 0.85, 0, BONE);
-      }
-      function muscle(a, b, t0, t1, off, w, color) {
-        const s = at(a, b, t0, off * 0.4), e = at(a, b, t1, off * 0.4);
-        const n = front(a, b), mid = add(mix(a, b, (t0 + t1) / 2), n, off * U);
-        const c1 = add(mid, n, w * U), c2 = add(mid, n, -w * U);
-        line(at(a, b, Math.max(0, t0 - 0.08), off * 0.2), s, U * 0.022, '#e2e8f0');
-        line(e, at(a, b, Math.min(1, t1 + 0.08), off * 0.2), U * 0.022, '#e2e8f0');
-        g.beginPath(); g.moveTo(s.x, s.y);
-        g.quadraticCurveTo(c1.x, c1.y, e.x, e.y);
-        g.quadraticCurveTo(c2.x, c2.y, s.x, s.y);
-        const alpha = g.globalAlpha;
-        g.globalAlpha = alpha * (mode === 'both' ? 0.72 : 1);
-        g.fillStyle = color; g.fill();
-        g.strokeStyle = '#3f0d12'; g.lineWidth = 1.5; g.stroke();
-        // muscle fibres
-        g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1;
-        for (const f of [-0.55, 0, 0.55]) {
-          const c = add(mid, n, f * w * U);
-          g.beginPath(); g.moveTo(s.x, s.y); g.quadraticCurveTo(c.x, c.y, e.x, e.y); g.stroke();
-        }
-        g.globalAlpha = alpha;
-      }
-      const bones = mode !== 'muscles', muscles = mode !== 'bones';
-      const seen = (...ids) => ids.every(i => q[i].v > 0.3);
-
-      function leg(o) {   // o = 0 for left, 1 for right
-        const hip = q[23 + o], knee = q[25 + o], ankle = q[27 + o], heel = q[29 + o], toe = q[31 + o];
-        if (!seen(23 + o, 25 + o)) return;
-        const foot = seen(27 + o);
-        if (bones) {
-          bone(hip, knee, 0.075);
-          if (foot) {
-            bone(at(knee, ankle, 0.04, 0.012), at(knee, ankle, 0.97, 0.012), 0.055);   // tibia
-            bone(at(knee, ankle, 0.08, -0.055), at(knee, ankle, 1, -0.045), 0.022);    // fibula
-            bone(ankle, heel, 0.045);
-            for (const d of [-0.025, 0, 0.025]) line(add(ankle, { x: 0, y: d * U }), add(toe, { x: 0, y: d * U * 0.4 }), U * 0.018, BONE);
-            line(heel, toe, U * 0.022, BONE);
-          }
-        }
-        if (muscles) {
-          if (side > 0.3) muscle(hip, knee, 0.12, 0.9, -0.11 * side, 0.12, '#a855f7');   // hamstrings
-          muscle(hip, knee, 0.08, 0.9, 0.11 * side - 0.05 * (1 - side), 0.11, '#ef4444');   // quadriceps
-          muscle(hip, knee, 0.2, 0.94, 0.07 * side + 0.06 * (1 - side), 0.08, '#dc2626');
-          if (foot) {
-            muscle(knee, ankle, 0.05, 0.68, -0.1 * side - 0.04 * (1 - side), 0.095, '#f97316');   // calf
-            muscle(knee, ankle, 0.08, 0.75, 0.065 * side + 0.05 * (1 - side), 0.045, '#fb923c');  // shin
-          }
-          // glutes
-          const back = front(hip, knee);
-          const c = add(mix(hip, knee, 0.08), back, -0.12 * side * U);
-          const alpha = g.globalAlpha;
-          g.globalAlpha = alpha * (mode === 'both' ? 0.72 : 1);
-          const d = unit(hip, knee);
-          oval(c, 0.17 * U, 0.12 * U, Math.atan2(d.y, d.x), '#ec4899', '#3f0d12');
-          g.globalAlpha = alpha;
-        }
-        if (bones) oval(at(knee, ankle, 0, 0.065 * side), U * 0.033, U * 0.042, 0, '#fff7da');   // kneecap
-      }
-
-      function arm(o) {
-        const sh = q[11 + o], el = q[13 + o], wr = q[15 + o], hand = q[19 + o];
-        if (!seen(11 + o, 13 + o)) return;
-        const low = seen(15 + o);
-        if (bones) {
-          bone(sh, el, 0.05);
-          if (low) {
-            bone(at(el, wr, 0.03, 0.022), at(el, wr, 0.97, 0.022), 0.022);
-            bone(at(el, wr, 0.03, -0.022), at(el, wr, 0.97, -0.022), 0.022);
-            const d = unit(wr, hand);
-            for (const f of [-0.35, -0.12, 0.12, 0.35]) {
-              const dir = { x: d.x - d.y * f, y: d.y + d.x * f };
-              line(wr, add(wr, dir, Math.max(dist(wr, hand), U * 0.12)), U * 0.016, BONE);
-            }
-          }
-        }
-        if (muscles) {
-          // the biceps looks thicker when the elbow bends
-          const bend = low ? (180 - angle(sh, el, wr)) / 180 : 0;
-          muscle(sh, el, 0.2, 0.93, -0.055, 0.06, '#2563eb');                  // triceps
-          muscle(sh, el, 0.25, 0.93, 0.055, 0.05 + 0.05 * bend, '#3b82f6');    // biceps
-          muscle(sh, el, 0.0, 0.42, 0, 0.11, '#60a5fa');                       // shoulder
-          if (low) {
-            muscle(el, wr, 0.02, 0.7, 0.03, 0.055, '#38bdf8');
-            muscle(el, wr, 0.02, 0.65, -0.03, 0.045, '#0ea5e9');
-          }
-        }
-      }
-
-      function trunk() {
-        const n = front(sc, hc), d = unit(sc, hc);
-        const rot = Math.atan2(d.y, d.x) - Math.PI / 2;
-        // spine with a natural curve
-        const spine = t => at(sc, hc, t, -(0.07 + 0.045 * Math.sin(t * Math.PI * 2)) * side);
-        if (muscles && side > 0.3) muscle(sc, hc, 0.05, 0.95, -0.17 * side, 0.09, '#0f766e');   // back
-        if (bones) {
-          // pelvis
-          const pc = at(sc, hc, 0.97, -0.02 * side);
-          oval(pc, U * (0.2 - 0.07 * side), U * 0.1, rot, BONE);
-          oval(add(pc, d, U * 0.02), U * 0.05, U * 0.035, rot, '#050b16');
-          if (side < 0.7) { line(q[23], pc, U * 0.05, BONE); line(q[24], pc, U * 0.05, BONE); }
-          // ribs
-          for (let i = 0; i < 7; i++) {
-            const t = 0.12 + i * 0.072, root = spine(t), size = Math.sin((i + 1.6) / 9 * Math.PI);
-            const tip = at(sc, hc, t + 0.13, 0.15 * size);
-            const ctrl = at(sc, hc, t - 0.01, 0.2 * size);
-            const half = { x: -n.x, y: -n.y };
-            g.strokeStyle = BONE; g.lineWidth = U * 0.022;
-            if (side > 0.5) {
-              g.beginPath(); g.moveTo(root.x, root.y); g.quadraticCurveTo(ctrl.x, ctrl.y, tip.x, tip.y); g.stroke();
-            } else {
-              for (const s of [-1, 1]) {
-                const c = add(root, half, s * 0.34 * size * U), e = add(mix(sc, hc, t + 0.11), half, s * 0.07 * U);
-                g.beginPath(); g.moveTo(root.x, root.y); g.quadraticCurveTo(c.x, c.y, e.x, e.y); g.stroke();
-              }
-            }
-          }
-          if (side <= 0.5) line(mix(sc, hc, 0.12), mix(sc, hc, 0.55), U * 0.045, BONE);   // breastbone
-          // vertebrae
-          for (let i = 0; i <= 16; i++) {
-            const t = i / 17 - 0.06;
-            oval(spine(t), U * (0.03 + i * 0.0012), U * 0.022, rot, BONE);
-          }
-          // collar bones and shoulder blades
-          for (const s of [11, 12]) {
-            line(spine(0.02), q[s], U * 0.03, BONE);
-            oval(mix(q[s], spine(0.2), 0.45), U * 0.045, U * 0.09, rot, 'rgba(239,230,200,0.7)');
-          }
-        }
-        if (muscles) {
-          // chest
-          if (side > 0.5) muscle(sc, hc, 0.04, 0.4, 0.16, 0.11, '#3b82f6');
-          else for (const i of [11, 12]) muscle(mix(sc, hc, 0.2), mix(q[i], hc, 0.08), 0.06, 0.9, 0, 0.17, '#3b82f6');
-          // abdominals
-          for (let i = 0; i < 4; i++) {
-            const t = 0.42 + i * 0.13;
-            const offs = side > 0.5 ? [0.11] : [-0.065, 0.065];
-            for (const off of offs) muscle(sc, hc, t, t + 0.12, off, side > 0.5 ? 0.05 : 0.085, '#14b8a6');
-          }
-        }
-      }
-
-      function head() {
-        const ears = mix(q[7], q[8], 0.5), r = U * 0.2;
-        const c = dist(ears, sc) > r ? ears : add(sc, unit(hc, sc), r * 1.5);
-        const dir = facing * side;
-        if (bones) {
-          line(at(sc, hc, 0, -0.06 * side), c, U * 0.06, BONE);   // neck
-          oval(add(c, { x: dir * r * 0.3, y: r * 0.65 }), r * 0.55, r * 0.3, 0, BONE);   // jaw
-          oval(c, r * 0.85, r * 0.9, 0, BONE);                                            // skull
-          if (side > 0.5) oval(add(c, { x: facing * r * 0.45, y: r * 0.1 }), r * 0.2, r * 0.22, 0, '#050b16');
-          else for (const s of [-1, 1]) oval(add(c, { x: s * r * 0.35, y: r * 0.1 }), r * 0.22, r * 0.2, 0, '#050b16');
-        } else {
-          oval(c, r * 0.85, r * 0.95, 0, '#64748b', '#cbd5e1');
-        }
-      }
-
-      // floor line
-      line({ x: 0, y: model.height * 0.945 }, { x: model.width, y: model.height * 0.945 }, 2, '#334155');
-      // draw the far side first, then the body, then the near side
-      const depth = o => q[11 + o].z + q[23 + o].z + q[25 + o].z;
-      const near = depth(0) <= depth(1) ? 0 : 1, far = 1 - near;
-      g.globalAlpha = 1 - 0.5 * side;
-      arm(far); leg(far);
-      g.globalAlpha = 1;
-      if (side <= 0.5) leg(near);
-      trunk(); head();
-      if (side > 0.5) leg(near);
-      arm(near);
     }
+    show('msg', ''); show('badge', '● LIVE');
+    speak('Ready. Turn sideways and stand straight.');
+  } catch (e) {
+    stopAll();
+    show('msg', 'Error: ' + e.message); show('badge', 'Camera off');
+  }
+  $('start').disabled = $('flip').disabled = $('demo').disabled = false;
+}
 
-    function analyze(p) {
-      // shoulder, hip, knee, ankle, heel, toe (left and right): use the clearer side
-      const score = ids => p ? Math.min(...ids.slice(0, 4).map(i => p[i].visibility)) : 0;
-      const left = [11, 23, 25, 27, 29, 31], right = [12, 24, 26, 28, 30, 32];
-      const side = score(left) >= score(right) ? left : right;
-      if (score(side) < 0.5) {
-        show('knee', '-');
-        show('lean', '-');
-        feedback('Body not fully visible', 'The camera must see your shoulder, hip, knee and ankle', 'Step back and add more light');
-        squatting = false;
-        stand = null;
-        return;
-      }
-      const [shoulder, hip, knee, ankle, heel, toe] =
-        side.map(i => ({ x: p[i].x * canvas.width, y: p[i].y * canvas.height }));
-      const k = angle(hip, knee, ankle);
-      // positive = forward lean, negative = backward (direction from heel to toe)
-      const facing = Math.sign(toe.x - heel.x) || 1;
-      const lean = Math.atan2(facing * (shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
-      show('knee', Math.round(k));
-      show('lean', Math.round(lean));
+$('start').onclick = startCamera;
+$('flip').onclick = () => { facingMode = facingMode === 'user' ? 'environment' : 'user'; startCamera(); };
+$('demo').onclick = () => {
+  const on = !demoOn;
+  stopAll(); reset(); show('msg', '');
+  demoOn = on; demoStart = performance.now();
+  $('demo').classList.toggle('active', on);
+  $('cambox').classList.remove('mirror'); $('cambox').style.aspectRatio = '3/4';
+  show('badge', on ? 'DEMO: simulated data, not a camera' : 'Camera off');
+  if (!on) drawModel(null);
+};
+$('voice').onclick = e => {
+  const on = e.target.classList.toggle('active');
+  e.target.textContent = on ? '🔊 Voice On' : '🔇 Voice Off';
+  if (!on) window.speechSynthesis?.cancel();
+};
+$('reset').onclick = () => { reset(); demoStart = performance.now(); };
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('active', x === b));
+});
 
-      if (!squatting) {
-        if (k > STAND) {
-          stand = { y: hip.y, leg: dist(hip, knee) + dist(knee, ankle) };
-          if (document.getElementById('tip').textContent.startsWith('Body not')) feedback('Stand straight, then start squatting');
-        } else if (k < START && stand) {
-          squatting = true;
-          lowest = 180;
-          maxFront = maxBack = maxDrop = 0;
-          feedback('Squatting...');
-        }
-      }
-      if (!squatting) return;
-
-      lowest = Math.min(lowest, k);
-      maxFront = Math.max(maxFront, lean);
-      maxBack = Math.max(maxBack, -lean);
-      maxDrop = Math.max(maxDrop, (hip.y - stand.y) / stand.leg);
-      if (k <= STAND) return;
-
-      squatting = false;
-      if (maxBack > BACK)
-        feedback('❌ Not counted: leaning backward', `Backward lean ${Math.round(maxBack)}° (limit ${BACK}°)`, 'Keep your torso upright and push your hips back as you lower');
-      else if (maxFront > FRONT)
-        feedback('❌ Not counted: bending too far forward', `Forward lean ${Math.round(maxFront)}° (limit ${FRONT}°)`, 'Lift your chest, look ahead and go slower');
-      else if (lowest > DEEP)
-        feedback('❌ Not counted: not deep enough', `Lowest knee angle ${Math.round(lowest)}° (target ${DEEP}° or less)`, 'Try going a little lower, as far as you can stay in control');
-      else if (maxDrop < DROP)
-        feedback('❌ Not counted: hips did not lower', 'Your knee bent but your hips barely moved down', 'Stand on both feet and sit your hips down and back');
-      else {
-        show('count', ++count);
-        feedback('✅ Passed the checked criteria', 'Depth and torso angle are within range', 'Keep a steady rhythm');
-      }
-    }
-
-    document.getElementById('reset').onclick = () => {
-      count = 0;
-      squatting = false;
-      show('count', 0);
-      feedback('Stand straight, then start squatting');
-    };
-
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        msg.textContent = 'Opening camera...';
-        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-        await video.play();
-
-        msg.textContent = 'Loading AI (please wait)...';
-        const files = await FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-        const pose = await PoseLandmarker.createFromOptions(files, {
-          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task' },
-          runningMode: 'VIDEO',
-          numPoses: 1
-        });
-
-        msg.textContent = 'Ready';
-        const drawer = new DrawingUtils(ctx);
-        let lastTime = -1;
-
-        function loop() {
-          if (video.currentTime !== lastTime) {
-            lastTime = video.currentTime;
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            const result = pose.detectForVideo(video, performance.now());
-            for (const points of result.landmarks) {
-              drawer.drawConnectors(points, PoseLandmarker.POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 4 });
-              drawer.drawLandmarks(points, { color: '#FF0000', radius: 4 });
-            }
-            modelCtx.clearRect(0, 0, model.width, model.height);
-            if (result.landmarks[0]) drawBody(result.landmarks[0], canvas.width, canvas.height);
-            else smooth = view = null;
-            analyze(result.landmarks[0]);
-          }
-          requestAnimationFrame(loop);
-        }
-        loop();
-      } catch (e) {
-        msg.textContent = 'Error: ' + e.message;
-        button.disabled = false;
-      }
-    };
-  </script>
+reset();
+drawModel(null);
+requestAnimationFrame(tick);
+</script>
 </body>
 </html>
