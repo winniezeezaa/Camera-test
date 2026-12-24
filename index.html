@@ -1,28 +1,49 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI Fitness Coach</title>
   <style>
-    body { text-align:center; font-family:sans-serif; }
-    #box { position:relative; max-width:480px; margin:auto; transform:scaleX(-1); }
+    body { margin:0; padding:12px; background:#0f172a; color:#fff; font-family:sans-serif; text-align:center; }
+    main { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); max-width:1200px; margin:auto; }
+    section { background:#1e293b; border-radius:12px; padding:12px; }
+    .view { position:relative; transform:scaleX(-1); }
     video, canvas { width:100%; display:block; }
-    canvas { position:absolute; top:0; left:0; }
-    button { font-size:20px; padding:10px 24px; }
+    #draw { position:absolute; top:0; left:0; }
+    #model { background:#000; border-radius:8px; }
+    button { font-size:18px; padding:10px 20px; margin:4px; border:0; border-radius:8px; }
+    #count { font-size:64px; font-weight:bold; }
+    .card { text-align:left; background:#334155; border-radius:8px; padding:8px 12px; margin-top:8px; }
   </style>
 </head>
 <body>
-  <h2>AI Fitness Coach</h2>
-  <button id="start">เปิดกล้อง</button>
-  <h3>จำนวนครั้ง: <span id="count">0</span></h3>
-  <p>มุมเข่า: <span id="knee">-</span>°</p>
-  <h3 id="tip">หันข้างให้กล้อง แล้วยืนตรง</h3>
+  <h2>AI Fitness Coach: Squat</h2>
+  <button id="start">Start Camera</button>
+  <button id="reset">Reset Count</button>
   <p id="msg"></p>
-  <div id="box">
-    <video id="cam" autoplay playsinline muted></video>
-    <canvas id="draw"></canvas>
-  </div>
+  <main>
+    <section>
+      <h3>📷 Camera</h3>
+      <div class="view">
+        <video id="cam" autoplay playsinline muted></video>
+        <canvas id="draw"></canvas>
+      </div>
+    </section>
+    <section>
+      <h3>🦴 Motion Model</h3>
+      <div class="view"><canvas id="model"></canvas></div>
+    </section>
+    <section>
+      <h3>🤖 Analysis</h3>
+      <div id="count">0</div>
+      <div>reps</div>
+      <p>Knee angle <span id="knee">-</span>° | Torso lean <span id="lean">-</span>°</p>
+      <div class="card"><b>Result:</b> <span id="tip">Turn sideways to the camera and stand straight</span></div>
+      <div class="card"><b>Why:</b> <span id="why">-</span></div>
+      <div class="card"><b>How to improve:</b> <span id="how">-</span></div>
+    </section>
+  </main>
   <script type="module">
     import { PoseLandmarker, FilesetResolver, DrawingUtils }
       from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
@@ -32,18 +53,21 @@
     const msg = document.getElementById('msg');
     const button = document.getElementById('start');
     const ctx = canvas.getContext('2d');
+    const model = document.getElementById('model');
+    const modelCtx = model.getContext('2d');
 
-    // เกณฑ์เริ่มต้น ปรับได้หลังทดสอบจริง
-    const STAND = 160;     // มุมเข่ามากกว่านี้ = ยืน
-    const START = 140;     // น้อยกว่านี้ = เริ่มย่อ
-    const DEEP = 100;      // น้อยกว่าหรือเท่านี้ = ลึกพอ
-    const FRONT = 45;      // เอนไปหน้าเกินกี่องศา = ไม่นับ
-    const BACK = 15;       // เอนไปหลังเกินกี่องศา = ไม่นับ
-    const DROP = 0.18;     // สะโพกต้องลดลงอย่างน้อย 18% ของความยาวขา
+    // Starting thresholds: adjust after real testing
+    const STAND = 160;     // knee angle above this = standing
+    const START = 140;     // below this = squat started
+    const DEEP = 100;      // this or lower = deep enough
+    const FRONT = 45;      // max forward lean in degrees
+    const BACK = 15;       // max backward lean in degrees
+    const DROP = 0.18;     // hips must drop at least 18% of leg length
 
     let count = 0, squatting = false, stand = null;
     let lowest, maxFront, maxBack, maxDrop;
     const show = (id, text) => document.getElementById(id).textContent = text;
+    const feedback = (tip, why = '-', how = '-') => { show('tip', tip); show('why', why); show('how', how); };
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
     function angle(a, b, c) {
@@ -52,95 +76,5 @@
     }
 
     function analyze(p) {
-      // จุด: ไหล่ สะโพก เข่า ข้อเท้า ส้นเท้า ปลายเท้า (ซ้าย และ ขวา) เลือกข้างที่เห็นชัดกว่า
-      const score = ids => p ? Math.min(...ids.slice(0, 4).map(i => p[i].visibility)) : 0;
-      const left = [11, 23, 25, 27, 29, 31], right = [12, 24, 26, 28, 30, 32];
-      const side = score(left) >= score(right) ? left : right;
-      if (score(side) < 0.5) {
-        show('knee', '-');
-        show('tip', 'มองไม่เห็นครบ ให้เห็นตั้งแต่ไหล่ถึงเท้า');
-        squatting = false;
-        stand = null;
-        return;
-      }
-      const [shoulder, hip, knee, ankle, heel, toe] =
-        side.map(i => ({ x: p[i].x * canvas.width, y: p[i].y * canvas.height }));
-      const k = angle(hip, knee, ankle);
-      // ค่าบวก = เอนไปหน้า, ค่าลบ = เอนไปหลัง (ดูทิศจากส้นเท้าไปปลายเท้า)
-      const facing = Math.sign(toe.x - heel.x) || 1;
-      const lean = Math.atan2(facing * (shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
-      show('knee', Math.round(k));
-
-      if (!squatting) {
-        if (k > STAND) {
-          stand = { y: hip.y, leg: dist(hip, knee) + dist(knee, ankle) };
-          if (document.getElementById('tip').textContent.startsWith('มองไม่เห็น')) show('tip', 'ยืนตรง แล้วเริ่มย่อได้');
-        } else if (k < START && stand) {
-          squatting = true;
-          lowest = 180;
-          maxFront = maxBack = maxDrop = 0;
-          show('tip', 'กำลังย่อ...');
-        }
-      }
-      if (!squatting) return;
-
-      lowest = Math.min(lowest, k);
-      maxFront = Math.max(maxFront, lean);
-      maxBack = Math.max(maxBack, -lean);
-      maxDrop = Math.max(maxDrop, (hip.y - stand.y) / stand.leg);
-      if (k <= STAND) return;
-
-      squatting = false;
-      if (maxBack > BACK) show('tip', 'ไม่นับ: ตัวเอนไปข้างหลัง');
-      else if (maxFront > FRONT) show('tip', 'ไม่นับ: ก้มตัวมากเกินไป');
-      else if (lowest > DEEP) show('tip', 'ไม่นับ: ลองย่อลงอีกนิด');
-      else if (maxDrop < DROP) show('tip', 'ไม่นับ: สะโพกไม่ได้ย่อลง');
-      else {
-        show('count', ++count);
-        show('tip', 'ผ่านเกณฑ์ที่ตรวจ 👍');
-      }
-    }
-
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        msg.textContent = 'กำลังเปิดกล้อง...';
-        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-        await video.play();
-
-        msg.textContent = 'กำลังโหลด AI (รอสักครู่)...';
-        const files = await FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-        const pose = await PoseLandmarker.createFromOptions(files, {
-          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task' },
-          runningMode: 'VIDEO',
-          numPoses: 1
-        });
-
-        msg.textContent = 'พร้อมแล้ว';
-        const drawer = new DrawingUtils(ctx);
-        let lastTime = -1;
-
-        function loop() {
-          if (video.currentTime !== lastTime) {
-            lastTime = video.currentTime;
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            const result = pose.detectForVideo(video, performance.now());
-            for (const points of result.landmarks) {
-              drawer.drawConnectors(points, PoseLandmarker.POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 4 });
-              drawer.drawLandmarks(points, { color: '#FF0000', radius: 4 });
-            }
-            analyze(result.landmarks[0]);
-          }
-          requestAnimationFrame(loop);
-        }
-        loop();
-      } catch (e) {
-        msg.textContent = 'เกิดข้อผิดพลาด: ' + e.message;
-        button.disabled = false;
-      }
-    };
-  </script>
-</body>
-</html>
+      // shoulder, hip, knee, ankle, heel, toe (left and right): use the clearer side
+      const score = ids =>
