@@ -37,10 +37,14 @@
     const STAND = 160;     // มุมเข่ามากกว่านี้ = ยืน
     const START = 140;     // น้อยกว่านี้ = เริ่มย่อ
     const DEEP = 100;      // น้อยกว่าหรือเท่านี้ = ลึกพอ
-    const LEAN = 50;       // ลำตัวเอนจากแนวตั้งเกินกี่องศา
+    const FRONT = 45;      // เอนไปหน้าเกินกี่องศา = ไม่นับ
+    const BACK = 15;       // เอนไปหลังเกินกี่องศา = ไม่นับ
+    const DROP = 0.18;     // สะโพกต้องลดลงอย่างน้อย 18% ของความยาวขา
 
-    let count = 0, squatting = false, lowest = 180, maxLean = 0;
+    let count = 0, squatting = false, stand = null;
+    let lowest, maxFront, maxBack, maxDrop;
     const show = (id, text) => document.getElementById(id).textContent = text;
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
     function angle(a, b, c) {
       let d = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x)) * 180 / Math.PI;
@@ -48,40 +52,52 @@
     }
 
     function analyze(p) {
-      // จุด: ไหล่ สะโพก เข่า ข้อเท้า (ซ้าย และ ขวา) เลือกข้างที่เห็นชัดกว่า
-      const score = ids => p ? Math.min(...ids.map(i => p[i].visibility)) : 0;
-      const left = [11, 23, 25, 27], right = [12, 24, 26, 28];
+      // จุด: ไหล่ สะโพก เข่า ข้อเท้า ส้นเท้า ปลายเท้า (ซ้าย และ ขวา) เลือกข้างที่เห็นชัดกว่า
+      const score = ids => p ? Math.min(...ids.slice(0, 4).map(i => p[i].visibility)) : 0;
+      const left = [11, 23, 25, 27, 29, 31], right = [12, 24, 26, 28, 30, 32];
       const side = score(left) >= score(right) ? left : right;
       if (score(side) < 0.5) {
         show('knee', '-');
         show('tip', 'มองไม่เห็นครบ ให้เห็นตั้งแต่ไหล่ถึงเท้า');
         squatting = false;
+        stand = null;
         return;
       }
-      const [shoulder, hip, knee, ankle] = side.map(i => ({ x: p[i].x * canvas.width, y: p[i].y * canvas.height }));
+      const [shoulder, hip, knee, ankle, heel, toe] =
+        side.map(i => ({ x: p[i].x * canvas.width, y: p[i].y * canvas.height }));
       const k = angle(hip, knee, ankle);
-      const lean = Math.atan2(Math.abs(shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
+      // ค่าบวก = เอนไปหน้า, ค่าลบ = เอนไปหลัง (ดูทิศจากส้นเท้าไปปลายเท้า)
+      const facing = Math.sign(toe.x - heel.x) || 1;
+      const lean = Math.atan2(facing * (shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
       show('knee', Math.round(k));
 
-      if (!squatting && k < START) {
-        squatting = true;
-        lowest = k;
-        maxLean = lean;
-        show('tip', 'กำลังย่อ...');
-      } else if (squatting) {
-        lowest = Math.min(lowest, k);
-        maxLean = Math.max(maxLean, lean);
+      if (!squatting) {
         if (k > STAND) {
-          squatting = false;
-          if (lowest > DEEP) {
-            show('tip', 'ยังไม่นับ ลองย่อลงอีกนิด');
-          } else {
-            show('count', ++count);
-            show('tip', maxLean > LEAN ? 'นับแล้ว ลองคุมลำตัวไม่ให้เอนมาก' : 'ดีมาก!');
-          }
+          stand = { y: hip.y, leg: dist(hip, knee) + dist(knee, ankle) };
+          if (document.getElementById('tip').textContent.startsWith('มองไม่เห็น')) show('tip', 'ยืนตรง แล้วเริ่มย่อได้');
+        } else if (k < START && stand) {
+          squatting = true;
+          lowest = 180;
+          maxFront = maxBack = maxDrop = 0;
+          show('tip', 'กำลังย่อ...');
         }
-      } else if (document.getElementById('tip').textContent.startsWith('มองไม่เห็น')) {
-        show('tip', 'ยืนตรง แล้วเริ่มย่อได้');
+      }
+      if (!squatting) return;
+
+      lowest = Math.min(lowest, k);
+      maxFront = Math.max(maxFront, lean);
+      maxBack = Math.max(maxBack, -lean);
+      maxDrop = Math.max(maxDrop, (hip.y - stand.y) / stand.leg);
+      if (k <= STAND) return;
+
+      squatting = false;
+      if (maxBack > BACK) show('tip', 'ไม่นับ: ตัวเอนไปข้างหลัง');
+      else if (maxFront > FRONT) show('tip', 'ไม่นับ: ก้มตัวมากเกินไป');
+      else if (lowest > DEEP) show('tip', 'ไม่นับ: ลองย่อลงอีกนิด');
+      else if (maxDrop < DROP) show('tip', 'ไม่นับ: สะโพกไม่ได้ย่อลง');
+      else {
+        show('count', ++count);
+        show('tip', 'ผ่านเกณฑ์ที่ตรวจ 👍');
       }
     }
 
