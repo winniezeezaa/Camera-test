@@ -84,8 +84,14 @@
       <button data-mode="muscles">Muscles</button>
       <button data-mode="bones">Bones</button>
     </div>
+    <div class="modes">
+      <button data-view="auto" class="active">Auto view</button>
+      <button data-view="0">Front</button>
+      <button data-view="1.5708">Side</button>
+      <button data-view="3.1416">Back</button>
+    </div>
     <div class="view"><canvas id="model" width="600" height="800"></canvas></div>
-    <p class="note">Brighter = muscle expected to work harder in this part of a squat. Estimated from your movement, not measured. Drag sideways to rotate.</p>
+    <p class="note">Brighter = muscle expected to work harder in this part of a squat. Estimated from your movement, not measured. Drag sideways to rotate. Tap a part to see its name.</p>
   </section>
   <section>
     <h3>AI Coach</h3>
@@ -291,7 +297,7 @@ const glCanvas = document.createElement('canvas');
 glCanvas.width = 600; glCanvas.height = 800;
 const gl = glCanvas.getContext('webgl', { premultipliedAlpha: true });
 let parts = [], modelError = gl ? '' : 'This browser cannot show 3D (WebGL is off)';
-let userYaw = 0, pose3d = null, loc = {};
+let panX = 0, userYaw = 0, fixedView = null, shownYaw = 0, pose3d = null, loc = {}, picked = null, tap = null;
 
 // vectors [x, y, z]: y is up, z points toward the viewer
 const vadd = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
@@ -331,20 +337,145 @@ function setupShader() {
   for (const [type, src] of [[gl.VERTEX_SHADER, `
     attribute vec3 p, n, c; uniform mat4 m; uniform mat3 nm; varying vec3 vn, vc;
     void main() { vn = nm * n; vc = c; gl_Position = m * vec4(p, 1.0); }`], [gl.FRAGMENT_SHADER, `
-    precision mediump float; varying vec3 vn, vc; uniform vec3 tint; uniform float mixTint, alpha, glow;
+    precision mediump float; varying vec3 vn, vc; uniform vec3 tint; uniform float mixTint, alpha, glow, idPass;
     void main() {
-      vec3 N = normalize(vn); if (!gl_FrontFacing) N = -N;
-      float light = 0.38 + 0.62 * max(dot(N, normalize(vec3(-0.4, 0.6, 0.7))), 0.0);
-      float rim = pow(1.0 - abs(N.z), 2.5);
-      vec3 base = mix(vc, tint, mixTint);
-      vec3 col = base * (light + glow) + vec3(0.15, 0.75, 1.0) * rim * 0.45;
+      if (idPass > 0.5) { gl_FragColor = vec4(tint, 1.0); return; }
+      vec3 N = normalize(vn); if (N.z < 0.0) N = -N;
+      vec3 L = normalize(vec3(-0.45, 0.6, 0.65));
+      float light = 0.3 + 0.7 * max(dot(N, L), 0.0);
+      float shine = pow(max(dot(N, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 36.0);
+      float rim = pow(max(1.0 - N.z, 0.0), 3.0);
+      bool tendon = vc.r - vc.b > 0.05;
+      vec3 base = (tendon || mixTint < 0.5) ? vc : tint * vc.r * 1.12;
+      vec3 col = base * (light + glow) + vec3(shine * 0.28) + vec3(0.15, 0.7, 1.0) * rim * 0.3;
       gl_FragColor = vec4(col * alpha, alpha);
     }`]]) {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s);
   }
   gl.linkProgram(prog); gl.useProgram(prog);
   for (const a of ['p', 'n', 'c']) { loc[a] = gl.getAttribLocation(prog, a); gl.enableVertexAttribArray(loc[a]); }
-  for (const u of ['m', 'nm', 'tint', 'mixTint', 'alpha', 'glow']) loc[u] = gl.getUniformLocation(prog, u);
+  for (const u of ['m', 'nm', 'tint', 'mixTint', 'alpha', 'glow', 'idPass']) loc[u] = gl.getUniformLocation(prog, u);
+}
+
+// ---------- better shapes: built from the position and size of each part in the model file ----------
+const IVORY = [0.91, 0.86, 0.72], TENDON = [0.93, 0.88, 0.78], DARK = [0.08, 0.09, 0.13];
+
+// a smooth surface: point(u, v) and colour(u, v), with u and v from 0 to 1
+function surface(out, nu, nv, point, colour) {
+  const vertex = (u, v) => {
+    const e = 0.004, uu = Math.min(1 - e, Math.max(e, u));
+    const du = vsub(point(uu + e, v), point(uu - e, v)), dv = vsub(point(uu, v + e), point(uu, v - e));
+    out.P.push(...point(u, v)); out.N.push(...vnorm(vcross(du, dv))); out.C.push(...colour(u, v));
+  };
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const a = i / nu, b = (i + 1) / nu, c = j / nv, d = (j + 1) / nv;
+    for (const [u, v] of [[a, c], [b, c], [b, d], [a, c], [b, d], [a, d]]) vertex(u, v);
+  }
+}
+
+// a rounded shape along the line from a to b; radius(t, angle) gives [width, depth]
+function spindle(out, a, b, radius, colour) {
+  const u = vnorm(vsub(b, a));
+  const s = vnorm(vcross(u, Math.abs(u[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1])), f = vcross(s, u);
+  surface(out, 22, 28, (t, v) => {
+    const angle = v * Math.PI * 2, [w, d] = radius(t, angle);
+    return vadd(vadd(vadd(a, vsub(b, a), t), s, Math.cos(angle) * w), f, Math.sin(angle) * d);
+  }, (t, v) => colour(t, v * Math.PI * 2));
+}
+
+// muscle belly with fibres, thinning into pale tendons at both ends
+function belly(out, a, b, width, depth) {
+  spindle(out, a, b, (t, angle) => {
+    const size = (0.13 + 0.87 * Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.75)) * (1 + 0.05 * Math.sin(angle * 9));
+    return [width * size, depth * size];
+  }, (t, angle) => {
+    if (t < 0.1 || t > 0.9) return TENDON;
+    const shade = 0.83 + 0.17 * Math.sin(angle * 18 + t * 5);
+    return [shade, shade, shade];   // grey here; the colour is added when drawing
+  });
+}
+
+function ball(out, c, rx, ry, rz, colour = () => IVORY) {
+  const point = (u, v) => {
+    const lat = (u - 0.5) * Math.PI, lon = v * Math.PI * 2;
+    return [c[0] + rx * Math.cos(lat) * Math.cos(lon), c[1] + ry * Math.sin(lat), c[2] + rz * Math.cos(lat) * Math.sin(lon)];
+  };
+  surface(out, 40, 56, point, (u, v) => colour(point(u, v)));
+}
+
+function longBone(out, a, b, r) {
+  spindle(out, a, b, t => {
+    const ends = Math.exp(-(((t - 0.04) / 0.075) ** 2)) + Math.exp(-(((t - 0.96) / 0.075) ** 2));
+    const size = r * Math.min(1, t * 14, (1 - t) * 14) ** 0.5 * (1 + 0.9 * ends);
+    return [size, size * 0.9];
+  }, () => IVORY);
+}
+
+function buildShape(name, points) {
+  const out = { P: [], N: [], C: [] };
+  const all = [];
+  for (let i = 0; i < points.length; i += 3) all.push([points[i], points[i + 1], points[i + 2]]);
+  const lo = [0, 1, 2].map(k => Math.min(...all.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...all.map(p => p[k])));
+  const c = vmid(lo, hi), h = vsub(hi, c);
+  const average = list => [0, 1, 2].map(k => list.reduce((s, p) => s + p[k], 0) / list.length);
+  const end = top => average(all.filter(p => top ? p[1] > hi[1] - h[1] * 0.2 : p[1] < lo[1] + h[1] * 0.2));
+  const side = c[0] < 0 ? -1 : 1;
+  const bone = name.match(/^(Femur|Tibia|Fibula|Humerus|Radius|Ulna)/);
+
+  if (bone) {
+    longBone(out, end(true), end(false), { Femur: 0.024, Tibia: 0.022, Fibula: 0.009, Humerus: 0.019, Radius: 0.011, Ulna: 0.01 }[bone[1]]);
+  } else if (name.includes('Spine')) {
+    spindle(out, [c[0], lo[1], c[2] - 0.025], [c[0], hi[1], c[2] - 0.025], t => {
+      const r = 0.015 + 0.013 * Math.abs(Math.sin(t * Math.PI * (name.startsWith('Thoracic') ? 11 : 5)));
+      return [r, r];
+    }, () => IVORY);
+  } else if (name.startsWith('Rib_')) {
+    const W = Math.max(Math.abs(lo[0]), Math.abs(hi[0]));
+    const path = t => [side * (0.015 + W * 0.93 * Math.sin(t * Math.PI * 0.92)), hi[1] - 0.01 - 0.055 * t, -0.075 * Math.cos(t * Math.PI * 0.92) - 0.005];
+    surface(out, 24, 8, (t, v) => vadd(path(t), [side * Math.sin(t * Math.PI) * Math.cos(v * 6.283), Math.sin(v * 6.283), Math.cos(t * Math.PI) * Math.cos(v * 6.283)], 0.0065), () => IVORY);
+  } else if (name === 'Skull') {
+    ball(out, c, h[0] * 0.92, h[1] * 0.84, h[2] * 1.04, p => {
+      const eye = [-1, 1].some(s => ((p[0] - c[0] - s * 0.036) / 0.025) ** 2 + ((p[1] - c[1] + 0.012) / 0.021) ** 2 < 1);
+      const nose = Math.abs(p[0] - c[0]) < 0.012 - Math.abs(p[1] - c[1] + 0.052) * 0.5;
+      return p[2] > c[2] + 0.04 && (eye || nose) ? DARK : IVORY;
+    });
+  } else if (name === 'Mandible') {
+    spindle(out, [c[0] - 0.062, c[1] + 0.02, c[2] + 0.015], [c[0] + 0.062, c[1] + 0.02, c[2] + 0.015], t => {
+      const r = 0.011 + 0.014 * Math.sin(Math.PI * t);
+      return [r, r * 1.7 + 0.02 * Math.sin(Math.PI * t)];
+    }, () => IVORY);
+  } else if (name === 'Pelvis') {
+    for (const s of [-1, 1]) {
+      ball(out, [s * 0.095, c[1] + 0.035, -0.02], 0.075, 0.07, 0.028);
+      longBone(out, [s * 0.11, c[1] + 0.02, -0.01], [s * 0.015, lo[1] + 0.035, 0.055], 0.017);
+    }
+    spindle(out, [0, hi[1] - 0.03, -0.055], [0, lo[1] + 0.05, -0.05], t => [0.045 * (1 - t) + 0.01, 0.02], () => IVORY);
+  } else if (name === 'Ribcage_Core') {
+    // left out: it only hid the ribs
+  } else if (/Quadriceps/.test(name)) {
+    const x = c[0], top = hi[1], low = lo[1], z = c[2] + h[2] * 0.25;
+    belly(out, [x, top, z], [x, low, z - 0.02], h[0] * 0.42, h[2] * 0.6);                                      // rectus femoris
+    belly(out, [x + side * 0.035, top - 0.03, c[2]], [x + side * 0.008, low + 0.015, z - 0.035], h[0] * 0.44, h[2] * 0.58);   // outer
+    belly(out, [x - side * 0.012, top - 0.12, c[2]], [x - side * 0.022, low + 0.01, z - 0.035], h[0] * 0.4, h[2] * 0.52);     // inner
+  } else if (/Hamstrings|Gastrocnemius/.test(name)) {
+    for (const s of [-1, 1]) belly(out, [c[0] + s * h[0] * 0.3, hi[1], c[2] - h[2] * 0.2], [c[0] + s * h[0] * 0.42, lo[1], c[2] - h[2] * 0.3], h[0] * 0.5, h[2] * 0.6);
+  } else if (/Abdominis/.test(name)) {
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const y = hi[1] - (i + 0.5) * h[1] / 2;
+      belly(out, [c[0] + s * h[0] * 0.48, y + h[1] * 0.27, c[2]], [c[0] + s * h[0] * 0.48, y - h[1] * 0.27, c[2]], h[0] * 0.44, h[2] * 0.6);
+    }
+  } else if (/Pectoralis/.test(name)) {
+    const inner = c[0] - side * h[0], outer = c[0] + side * h[0];
+    for (const k of [-0.5, 0.1, 0.65]) belly(out, [inner, c[1] + k * h[1], c[2]], [outer, c[1] + h[1] * 0.45, c[2] - 0.02], h[1] * 0.4, h[2] * 0.6);
+  } else if (/Deltoid/.test(name)) {
+    for (const k of [-0.55, 0, 0.55]) belly(out, [c[0] - side * 0.015, hi[1], c[2] + k * h[2]], [c[0] + side * 0.02, lo[1], c[2]], h[0] * 0.42, h[2] * 0.34);
+  } else if (/Glut/.test(name)) {
+    belly(out, [c[0] - side * 0.06, hi[1], c[2] - 0.015], [c[0] + side * 0.05, lo[1] - 0.02, c[2] - 0.005], h[0] * 0.66, h[2] * 0.66);
+  } else if (/Biceps|Triceps|Forearm_|Adductors|Tibialis|Oblique|Latissimus|Erector/.test(name)) {
+    const thin = /Latissimus|Oblique/.test(name) ? 0.6 : 0.72;
+    belly(out, end(true), end(false), h[0] * thin, h[2] * thin);
+  } else return null;   // hands, feet and the rest stay as they are
+  return out;
 }
 
 async function loadModel() {
@@ -369,27 +500,27 @@ async function loadModel() {
     const buffer = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
     parts = json.nodes.filter(node => node.mesh !== undefined).map(node => {
       const prim = json.meshes[node.mesh].primitives[0];
-      const pos = read(prim.attributes.POSITION), col = read(prim.attributes.COLOR_0), idx = read(prim.indices);
+      const pos = read(prim.attributes.POSITION), idx = read(prim.indices);
       // the file uses z as "up" and -y as "front": turn it so y is up and z is front
-      const points = new Float32Array(pos.count * 3), colors = new Float32Array(pos.count * 3);
-      const scale = col.type === 5121 ? 255 : col.type === 5123 ? 65535 : 1;
-      const centre = [0, 0, 0];
+      const points = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
         const [x, y, z] = pos.data.subarray(i * 3, i * 3 + 3);
         points.set([x, z, -y], i * 3);
-        centre[0] += x / pos.count; centre[1] += z / pos.count; centre[2] -= y / pos.count;
-        for (let j = 0; j < 3; j++) colors[i * 3 + j] = col.data[i * col.size + j] / scale;
       }
-      // flat triangles with their own normals
-      const n = idx.count, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3);
-      for (let t = 0; t < n; t += 3) {
-        const v = [0, 1, 2].map(j => idx.data[t + j]);
-        const [a, b, c] = v.map(i => Array.from(points.subarray(i * 3, i * 3 + 3)));
-        const normal = vnorm(vcross(vsub(b, a), vsub(c, a)));
-        v.forEach((i, j) => { P.set(points.subarray(i * 3, i * 3 + 3), (t + j) * 3); N.set(normal, (t + j) * 3); C.set(colors.subarray(i * 3, i * 3 + 3), (t + j) * 3); });
+      let shape = buildShape(node.name, points);
+      if (!shape) {   // keep the original triangles
+        shape = { P: [], N: [], C: [] };
+        for (let t = 0; t < idx.count; t += 3) {
+          const v = [0, 1, 2].map(j => idx.data[t + j]);
+          const [a, b, c] = v.map(i => Array.from(points.subarray(i * 3, i * 3 + 3)));
+          const normal = vnorm(vcross(vsub(b, a), vsub(c, a)));
+          for (const i of v) { shape.P.push(...points.subarray(i * 3, i * 3 + 3)); shape.N.push(...normal); shape.C.push(...IVORY); }
+        }
       }
-      return { ...describe(node.name), count: n, p: buffer(P), n: buffer(N), c: buffer(C), centre };
-    });
+      const total = shape.P.length / 3, centre = [0, 0, 0];
+      shape.P.forEach((value, i) => centre[i % 3] += value / total);
+      return { ...describe(node.name), count: total, p: buffer(new Float32Array(shape.P)), n: buffer(new Float32Array(shape.N)), c: buffer(new Float32Array(shape.C)), centre };
+    }).filter(part => part.count);
   } catch (e) {
     modelError = 'Cannot load ' + MODEL_FILE + ' (upload it next to index.html)';
   }
@@ -480,10 +611,16 @@ function paintModel() {
   if (modelError || !parts.length) { g.fillText(modelError || 'Loading 3D model...', 300, 400, 570); return; }
 
   const frontX = pose3d ? -pose3d.across[2] : 0;   // turn a little toward the face
-  const yaw = userYaw - 0.35 * frontX, cy = Math.cos(yaw), sy = Math.sin(yaw), pitch = 0.08, cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // front direction of the body, used by the Front / Side / Back buttons
+  const [ax, , az] = (pose3d || STANDING()).across;
+  const yaw = fixedView === null ? userYaw - 0.35 * frontX : Math.atan2(az, ax) + fixedView;
+  shownYaw = yaw;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), pitch = 0.08, cp = Math.cos(pitch), sp = Math.sin(pitch);
   const V = [[cy, 0, sy], [sp * sy, cp, -sp * cy], [-cp * sy, sp, cp * cy]];   // camera rotation
-  const S = 350;                                                               // pixels per metre
-  const screen = v => ({ x: 300 + vdot(V[0], v) * S, y: 748 - vdot(V[1], v) * S });
+  const S = 335;                                                               // pixels per metre
+  const across = Object.values((pose3d || STANDING()).J).map(v => vdot(V[0], v));
+  panX += (-(Math.min(...across) + Math.max(...across)) / 2 - panX) * 0.15;
+  const screen = v => ({ x: 300 + (vdot(V[0], v) + panX) * S, y: 748 - vdot(V[1], v) * S });
   const T = segmentTransforms(pose3d || STANDING());
   const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 160);
   const centres = {};
@@ -492,20 +629,7 @@ function paintModel() {
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-  const items = [];
-  for (const part of parts) {
-    if ((mode === 'bones' && part.muscle) || (mode === 'muscles' && !part.muscle && part.segment !== 'head' && !/hand|foot/.test(part.segment))) continue;
-    const { R, t } = T[part.segment];
-    const v = part.group ? (level[part.group] || 0) : 0;
-    let alpha = 1;
-    if (part.muscle && mode === 'both') alpha = v > 0.35 ? 0.92 : 0.45;
-    if (part.name === 'Ribcage_Core') alpha = 0.18;
-    const centre = vadd([vdot(R[0], part.centre), vdot(R[1], part.centre), vdot(R[2], part.centre)], t);
-    items.push({ part, R, t, v, alpha, centre, z: vdot(V[2], centre) });
-  }
-  // solid parts first, then see-through parts from back to front
-  items.sort((a, b) => (a.alpha < 1) - (b.alpha < 1) || a.z - b.z);
-  for (const { part, R, t, v, alpha, centre, z } of items) {
+  function setMatrix(R, t) {
     const M = V.map(row => [0, 1, 2].map(c => row[0] * R[0][c] + row[1] * R[1][c] + row[2] * R[2][c]));
     const tv = V.map(row => vdot(row, t));
     const sx = S / 300, syy = S / 400;
@@ -513,15 +637,31 @@ function paintModel() {
       M[0][0] * sx, M[1][0] * syy, -M[2][0] * 0.4, 0,
       M[0][1] * sx, M[1][1] * syy, -M[2][1] * 0.4, 0,
       M[0][2] * sx, M[1][2] * syy, -M[2][2] * 0.4, 0,
-      tv[0] * sx, tv[1] * syy + (400 - 748) / 400, -tv[2] * 0.4, 1]);
+      (tv[0] + panX) * sx, tv[1] * syy + (400 - 748) / 400, -tv[2] * 0.4, 1]);
     gl.uniformMatrix3fv(loc.nm, false, [M[0][0], M[1][0], M[2][0], M[0][1], M[1][1], M[2][1], M[0][2], M[1][2], M[2][2]]);
+  }
+  const items = [];
+  for (const part of parts) {
+    if ((mode === 'bones' && part.muscle) || (mode === 'muscles' && !part.muscle && part.segment !== 'head' && !/hand|foot/.test(part.segment))) continue;
+    const { R, t } = T[part.segment];
+    const v = part.group ? (level[part.group] || 0) : 0;
+    let alpha = 1;
+    if (part.muscle && mode === 'both') alpha = v > 0.2 ? 0.96 : 0.82;
+    const centre = vadd([vdot(R[0], part.centre), vdot(R[1], part.centre), vdot(R[2], part.centre)], t);
+    items.push({ part, R, t, v, alpha, centre, z: vdot(V[2], centre) });
+  }
+  // solid parts first, then see-through parts from back to front
+  items.sort((a, b) => (a.alpha < 1) - (b.alpha < 1) || a.z - b.z);
+  for (const { part, R, t, v, alpha, centre, z } of items) {
+    setMatrix(R, t);
     const active = part.group && v > 0.2;
-    let tint = [0.36, 0.3, 0.46], amount = part.muscle ? 0.72 : 0;
-    if (active) { tint = heat(v).match(/\d+/g).map(n => n / 255); amount = 0.95; }
+    let tint = [0.56, 0.2, 0.22], amount = part.muscle ? 1 : 0;
+    if (active) { tint = heat(v).match(/\d+/g).map(n => n / 255); amount = 1; }
     gl.uniform3fv(loc.tint, tint);
     gl.uniform1f(loc.mixTint, amount);
     gl.uniform1f(loc.alpha, alpha);
-    gl.uniform1f(loc.glow, active ? v * 0.4 * pulse : 0);
+    gl.uniform1f(loc.glow, part === picked ? 0.8 : active ? v * 0.4 * pulse : 0);
+    gl.uniform1f(loc.idPass, 0);
     gl.depthMask(alpha === 1 || alpha > 0.9);
     for (const a of ['p', 'n', 'c']) { gl.bindBuffer(gl.ARRAY_BUFFER, part[a]); gl.vertexAttribPointer(loc[a], 3, gl.FLOAT, false, 0, 0); }
     gl.drawArrays(gl.TRIANGLES, 0, part.count);
@@ -529,6 +669,14 @@ function paintModel() {
   }
   gl.depthMask(true);
   g.drawImage(glCanvas, 0, 0);
+  if (tap) pickPart(items, setMatrix);   // runs after the picture has been copied
+  if (picked) {
+    const label = picked.name.replace(/_L(?=_|$)|_R(?=_|$)|_1\.\d+/g, '').replace(/_/g, ' ');
+    g.fillStyle = '#030a18ee'; g.fillRect(100, 10, 400, 40);
+    g.strokeStyle = '#22d3ee'; g.strokeRect(100, 10, 400, 40);
+    g.fillStyle = '#fff'; g.font = 'bold 20px system-ui'; g.textAlign = 'center';
+    g.fillText(label + (picked.muscle ? ' (muscle)' : ' (bone)'), 300, 37, 380);
+  }
 
   // glow and name tags for the working muscles
   const tags = Object.entries(centres).filter(([k]) => (level[k] || 0) > 0.35).sort((a, b) => a[1].y - b[1].y);
@@ -543,26 +691,65 @@ function paintModel() {
     g.fillStyle = halo; g.fillRect(p.x - 55, p.y - 55, 110, 110);
     g.restore();
     const right = (key === 'quads') === (screen(vcross((pose3d || STANDING()).across, [0, 1, 0])).x > 300);
-    const i = right ? 1 : 0, y = Math.max(p.y, nextY[i], 50);
-    nextY[i] = y + 58;
-    const x = right ? 436 : 8;
+    const i = right ? 1 : 0, y = nextY[i] || 84;   // tags sit at the top, clear of the body
+    nextY[i] = y + 54;
+    const x = right ? 464 : 6;
     g.save();
     g.strokeStyle = color; g.lineWidth = 2; g.shadowColor = color; g.shadowBlur = 10;
-    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(right ? x : x + 156, y); g.stroke();
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(right ? x : x + 130, y); g.stroke();
     g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fill();
-    g.fillStyle = '#030a18ee'; g.fillRect(x, y - 24, 156, 48); g.strokeRect(x, y - 24, 156, 48);
+    g.fillStyle = '#030a18ee'; g.fillRect(x, y - 22, 130, 44); g.strokeRect(x, y - 22, 130, 44);
     g.shadowBlur = 0; g.textAlign = 'left';
-    g.fillStyle = '#fff'; g.font = 'bold 18px system-ui'; g.fillText(MUSCLES[key], x + 9, y - 3);
-    g.fillStyle = color; g.font = 'bold 15px system-ui'; g.fillText('● ' + word(level[key]), x + 9, y + 17);
+    g.fillStyle = '#fff'; g.font = 'bold 16px system-ui'; g.fillText(MUSCLES[key], x + 8, y - 3, 116);
+    g.fillStyle = color; g.font = 'bold 13px system-ui'; g.fillText('● ' + word(level[key]), x + 8, y + 15);
     g.restore();
   }
 }
 
-// drag to rotate
-let dragX = null;
-model.addEventListener('pointerdown', e => { dragX = e.clientX; model.setPointerCapture(e.pointerId); });
-model.addEventListener('pointermove', e => { if (dragX !== null) { userYaw += (e.clientX - dragX) * 0.012; dragX = e.clientX; } });
-for (const type of ['pointerup', 'pointercancel']) model.addEventListener(type, () => dragX = null);
+// find the tapped part: draw every part in its own colour, then read the pixel under the finger
+function pickPart(items, setMatrix) {
+  gl.disable(gl.BLEND); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  items.forEach(({ part, R, t }, i) => {
+    setMatrix(R, t);
+    gl.uniform1f(loc.idPass, 1);
+    gl.uniform3f(loc.tint, (i + 1) / 255, 0, 0);
+    for (const a of ['p', 'n', 'c']) { gl.bindBuffer(gl.ARRAY_BUFFER, part[a]); gl.vertexAttribPointer(loc[a], 3, gl.FLOAT, false, 0, 0); }
+    gl.drawArrays(gl.TRIANGLES, 0, part.count);
+  });
+  const pixel = new Uint8Array(4);
+  gl.readPixels(tap.x, 800 - tap.y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  picked = pixel[3] ? items[pixel[0] - 1].part : null;
+  tap = null;
+}
+
+function setView(name) {
+  fixedView = name === 'auto' ? null : Number(name);
+  if (name === 'auto') userYaw = 0;
+  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('active', x.dataset.view === name));
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+// drag to rotate, tap to name a part
+let dragX = null, downX = 0, downY = 0;
+model.addEventListener('pointerdown', e => { dragX = downX = e.clientX; downY = e.clientY; model.setPointerCapture(e.pointerId); });
+model.addEventListener('pointermove', e => {
+  if (dragX === null || Math.abs(e.clientX - downX) < 6) return;
+  if (fixedView !== null || !document.querySelector('[data-view="auto"]').classList.contains('active')) {
+    userYaw = shownYaw + 0.35 * (pose3d ? -pose3d.across[2] : 0);
+    fixedView = null;
+    document.querySelectorAll('[data-view]').forEach(x => x.classList.remove('active'));
+    document.querySelector('[data-view="auto"]').classList.add('active');
+  }
+  userYaw += (e.clientX - dragX) * 0.012; dragX = e.clientX;
+});
+model.addEventListener('pointerup', e => {
+  if (Math.abs(e.clientX - downX) < 6 && Math.abs(e.clientY - downY) < 6) {
+    const r = model.getBoundingClientRect();
+    tap = { x: Math.round((e.clientX - r.left) * 600 / r.width), y: Math.round((e.clientY - r.top) * 800 / r.height) };
+  }
+  dragX = null;
+});
+model.addEventListener('pointercancel', () => dragX = null);
 
 function render(points, width, height, world, mirrored) {
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
