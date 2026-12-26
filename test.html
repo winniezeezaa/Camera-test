@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Fitness Coach</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; padding:14px; color:#e2f3ff; font-family:system-ui,sans-serif; min-height:100vh;
+    background:radial-gradient(circle at 20% 0%,#10305a 0,transparent 45%),radial-gradient(circle at 90% 10%,#3a1560 0,transparent 40%),#050914; }
+  header { text-align:center; margin-bottom:10px; }
+  h1 { margin:0; font-size:clamp(26px,5vw,44px); letter-spacing:2px; text-transform:uppercase;
+    background:linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6,#22d3ee); background-size:300%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:flow 6s linear infinite; }
+  @keyframes flow { to { background-position:300% 0; } }
+  .sub { color:#7dd3fc; font-size:13px; letter-spacing:3px; }
+  .bar { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:10px 0; }
+  button { font:600 15px system-ui,sans-serif; color:#e2f3ff; background:#13213d; border:1px solid #2b4a7a; border-radius:999px; padding:10px 18px; cursor:pointer; }
+  button.primary { background:linear-gradient(90deg,#0891b2,#7c3aed); border:0; box-shadow:0 0 22px #22d3ee66; }
+  button.active { background:#22d3ee; color:#04121c; }
+  button:disabled { opacity:.5; }
+  #msg { text-align:center; min-height:20px; margin:0 0 8px; color:#fbbf24; }
+  main { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); max-width:1320px; margin:auto; align-items:start; }
+  section { background:linear-gradient(160deg,#0f1b33dd,#0a1122dd); border:1px solid #22d3ee44; border-radius:18px; padding:12px; box-shadow:0 0 30px #0ea5e922, inset 0 0 40px #0ea5e911; }
+  h3 { margin:0 0 8px; font-size:13px; letter-spacing:3px; color:#7dd3fc; text-transform:uppercase; }
+  .view { position:relative; border-radius:12px; overflow:hidden; background:#02060f; }
+  #cambox { aspect-ratio:3/4; }
+  #cambox.mirror .layer { transform:scaleX(-1); }
+  .layer { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #model { display:block; width:100%; touch-action:pan-y; cursor:grab; }
+  .badge { position:absolute; top:8px; left:8px; font-size:12px; padding:4px 10px; border-radius:999px; background:#000a; border:1px solid #22d3ee66; z-index:2; }
+  .scan { position:absolute; left:0; right:0; height:2px; background:linear-gradient(90deg,transparent,#22d3ee,transparent); box-shadow:0 0 16px #22d3ee; animation:scan 3.5s ease-in-out infinite; z-index:1; pointer-events:none; }
+  @keyframes scan { 0%,100% { top:2%; } 50% { top:97%; } }
+  .modes { display:flex; gap:6px; margin-bottom:8px; }
+  .modes button { font-size:13px; padding:5px 12px; }
+  .note { font-size:11px; color:#8aa4c8; margin:8px 0 0; }
+  .ring { --p:0; --c:#22d3ee; width:190px; height:190px; margin:4px auto; border-radius:50%; display:grid; place-items:center;
+    background:conic-gradient(var(--c) calc(var(--p)*1%),#17263f 0); box-shadow:0 0 34px #22d3ee33; }
+  .ring > div { width:160px; height:160px; border-radius:50%; background:#081022; display:grid; place-content:center; text-align:center; }
+  #count { font-size:76px; font-weight:800; line-height:1; }
+  .pop { animation:pop .6s; }
+  @keyframes pop { 40% { transform:scale(1.25); } }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:10px 0; text-align:center; }
+  .stats div { background:#111f3a; border-radius:12px; padding:8px 2px; font-size:11px; color:#8aa4c8; }
+  .stats b { display:block; font-size:22px; color:#e2f3ff; }
+  .result { border-radius:14px; padding:10px 14px; border:1px solid #2b4a7a; background:#111f3a; transition:.25s; }
+  .result.good { border-color:#22c55e; box-shadow:0 0 24px #22c55e66; }
+  .result.bad { border-color:#ef4444; box-shadow:0 0 24px #ef444466; }
+  #tip { font-weight:700; font-size:17px; }
+  .result small { display:block; margin-top:4px; color:#b6cbe8; }
+  .muscle { display:grid; grid-template-columns:110px 1fr 62px; gap:8px; align-items:center; font-size:12px; margin:7px 0; }
+  .track { height:10px; background:#17263f; border-radius:9px; overflow:hidden; }
+  .track i { display:block; height:100%; width:0; border-radius:9px; transition:width .15s; }
+  #history { min-height:26px; font-size:20px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Fitness Coach</h1>
+  <div class="sub">REAL-TIME SQUAT FORM ANALYSIS</div>
+</header>
+<div class="bar">
+  <button id="start" class="primary">▶ Start Camera</button>
+  <button id="flip">🔄 Flip Camera</button>
+  <button id="demo">✨ Demo Mode</button>
+  <button id="voice" class="active">🔊 Voice On</button>
+  <button id="reset">↺ Reset</button>
+</div>
+<p id="msg"></p>
+<main>
+  <section>
+    <h3>Live Pose Tracking</h3>
+    <div class="view mirror" id="cambox">
+      <span class="badge" id="badge">Camera off</span>
+      <div class="scan"></div>
+      <video id="cam" class="layer" autoplay playsinline muted></video>
+      <canvas id="draw" class="layer" width="480" height="640"></canvas>
+    </div>
+    <p class="note">🟢 Green = within the checked range &nbsp; 🔴 Red = form problem</p>
+  </section>
+  <section>
+    <h3>3D Anatomy Model</h3>
+    <div class="modes">
+      <button data-mode="both" class="active">Both</button>
+      <button data-mode="muscles">Muscles</button>
+      <button data-mode="bones">Bones</button>
+    </div>
+    <div class="modes">
+      <button data-view="auto" class="active">Auto view</button>
+      <button data-view="0">Front</button>
+      <button data-view="1.5708">Side</button>
+      <button data-view="3.1416">Back</button>
+    </div>
+    <div class="view"><canvas id="model" width="600" height="800"></canvas></div>
+    <p class="note">Brighter = muscle expected to work harder in this part of a squat. Estimated from your movement, not measured. Drag sideways to rotate. Tap a part to see its name.</p>
+  </section>
+  <section>
+    <h3>AI Coach</h3>
+    <div class="ring" id="ring"><div><span id="count">0</span><span>GOOD REPS</span></div></div>
+    <div class="stats">
+      <div><b><span id="knee">-</span>°</b>KNEE ANGLE</div>
+      <div><b><span id="lean">-</span>°</b>TORSO LEAN</div>
+      <div><b id="acc">-</b>PASS RATE</div>
+    </div>
+    <div class="result" id="result">
+      <div id="tip">Press Start Camera, turn sideways and stand straight</div>
+      <small><b>Why:</b> <span id="why">-</span></small>
+      <small><b>How to improve:</b> <span id="how">-</span></small>
+    </div>
+    <div id="history"></div>
+    <h3 style="margin-top:10px">Muscle activity (estimated)</h3>
+    <div id="bars"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('cam'), canvas = $('draw'), ctx = canvas.getContext('2d');
+const model = $('model'), g = model.getContext('2d');
+
+// Starting thresholds: adjust after real testing
+const STAND = 160;  // knee angle above this = standing
+const START = 140;  // below this = squat started
+const DEEP = 100;   // this or lower = deep enough
+const FRONT = 45;   // max forward lean in degrees
+const BACK = 15;    // max backward lean in degrees
+const DROP = 0.18;  // hips must drop at least 18% of leg length
+
+const MUSCLES = { quads: 'Quadriceps', glutes: 'Glutes', hams: 'Hamstrings', core: 'Core & back', calves: 'Calves' };
+let level = {}, mode = 'both';
+let count, attempts, squatting, stand, lowest, maxFront, maxBack, maxDrop, prevKnee, rising, faults, held, heldUntil;
+
+const show = (id, text) => $(id).textContent = text;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const add = (a, b, s = 1) => ({ x: a.x + b.x * s, y: a.y + b.y * s });
+const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+const unit = (a, b) => { const d = dist(a, b) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; };
+function angle(a, b, c) {
+  const d = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x)) * 180 / Math.PI;
+  return d > 180 ? 360 - d : d;
+}
+
+$('bars').innerHTML = Object.entries(MUSCLES).map(([k, n]) =>
+  `<div class="muscle"><span>${n}</span><span class="track"><i id="b-${k}"></i></span><b id="t-${k}">-</b></div>`).join('');
+
+function heat(v) {   // dim purple -> red -> orange -> yellow
+  const stops = [[0, [74, 62, 104]], [0.35, [190, 45, 90]], [0.65, [255, 78, 36]], [1, [255, 214, 60]]];
+  const i = stops.findIndex((s, n) => n && v <= s[0]);
+  const [a, ca] = stops[(i < 0 ? 3 : i) - 1], [b, cb] = stops[i < 0 ? 3 : i];
+  const t = clamp((v - a) / (b - a));
+  return `rgb(${ca.map((c, n) => Math.round(c + (cb[n] - c) * t))})`;
+}
+const word = v => v > 0.65 ? 'HIGH' : v > 0.35 ? 'MEDIUM' : 'LOW';
+function updateBars() {
+  for (const k in MUSCLES) {
+    const v = level[k] || 0;
+    $('b-' + k).style.width = v * 100 + '%';
+    $('b-' + k).style.background = heat(v);
+    show('t-' + k, level[k] === undefined ? '-' : word(v));
+  }
+}
+
+function speak(text) {
+  if (!$('voice').classList.contains('active') || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US';
+  speechSynthesis.speak(u);
+}
+function feedback(tip, why = '-', how = '-', kind = '') {
+  show('tip', tip); show('why', why); show('how', how);
+  $('result').className = 'result ' + kind;
+}
+function reset() {
+  count = attempts = 0; squatting = false; stand = null; prevKnee = 180; rising = false;
+  faults = {}; held = {}; heldUntil = 0; level = {};
+  show('count', 0); show('acc', '-'); show('history', ''); show('knee', '-'); show('lean', '-');
+  $('ring').style.setProperty('--p', 0);
+  feedback('Stand straight, then start squatting');
+  updateBars();
+}
+
+function finishRep() {
+  squatting = false;
+  attempts++;
+  let fail = null;
+  if (maxBack > BACK) fail = [{ torso: true }, 'Leaning backward', `Backward lean ${Math.round(maxBack)}° (limit ${BACK}°)`, 'Keep your torso upright and push your hips back as you lower', 'Do not lean back'];
+  else if (maxFront > FRONT) fail = [{ torso: true }, 'Bending too far forward', `Forward lean ${Math.round(maxFront)}° (limit ${FRONT}°)`, 'Lift your chest, look ahead and go slower', 'Chest up'];
+  else if (lowest > DEEP) fail = [{ leg: true }, 'Not deep enough', `Lowest knee angle ${Math.round(lowest)}° (target ${DEEP}° or less)`, 'Go a little lower, as far as you can stay in control', 'Go a little lower'];
+  else if (maxDrop < DROP) fail = [{ hip: true }, 'Hips did not lower', 'Your knee bent but your hips barely moved down', 'Stand on both feet and sit your hips down and back', 'Sit your hips down'];
+  if (fail) {
+    feedback('❌ Not counted: ' + fail[1], fail[2], fail[3], 'bad');
+    held = fail[0]; heldUntil = performance.now() + 2500;
+    speak(fail[4]);
+  } else {
+    show('count', ++count);
+    feedback('✅ Great rep!', 'Depth and torso angle are within range', 'Keep a steady rhythm', 'good');
+    $('count').classList.remove('pop'); void $('count').offsetWidth; $('count').classList.add('pop');
+    speak('Good rep. ' + count);
+  }
+  $('history').textContent += fail ? '❌' : '✅';
+  show('acc', Math.round(count / attempts * 100) + '%');
+}
+
+// points: 33 pose landmarks (0..1), width/height: frame size in pixels
+function analyze(points, width, height) {
+  const score = ids => points ? Math.min(...ids.slice(0, 4).map(i => points[i].visibility)) : 0;
+  const left = [11, 23, 25, 27, 29, 31], right = [12, 24, 26, 28, 30, 32];
+  const side = score(left) >= score(right) ? left : right;
+  if (score(side) < 0.5) {
+    show('knee', '-'); show('lean', '-');
+    feedback('Body not fully visible', 'The camera must see your shoulder, hip, knee and ankle', 'Step back and add more light');
+    squatting = false; stand = null; faults = {}; level = {};
+    updateBars();
+    return;
+  }
+  const [shoulder, hip, knee, ankle, heel, toe] = side.map(i => ({ x: points[i].x * width, y: points[i].y * height }));
+  const k = angle(hip, knee, ankle);
+  const facing = Math.sign(toe.x - heel.x) || 1;   // positive lean = forward
+  const lean = Math.atan2(facing * (shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
+  show('knee', Math.round(k)); show('lean', Math.round(lean));
+  if (k < prevKnee - 1.5) rising = false;
+  if (k > prevKnee + 1.5) rising = true;
+  prevKnee = k;
+
+  // estimated muscle work from depth, direction and torso lean
+  const d = clamp((170 - k) / 75);
+  level = {
+    quads: 0.12 + 0.85 * d,
+    glutes: 0.1 + d * (rising ? 0.88 : 0.6),
+    hams: 0.08 + d * (rising ? 0.45 : 0.3),
+    core: clamp(0.15 + 0.3 * d + 0.4 * clamp(lean / FRONT)),
+    calves: 0.1 + 0.3 * d
+  };
+  updateBars();
+  const depth = clamp((170 - k) / (170 - DEEP));
+  $('ring').style.setProperty('--p', depth * 100);
+  $('ring').style.setProperty('--c', k <= DEEP ? '#22c55e' : '#22d3ee');
+
+  if (!squatting) {
+    if (k > STAND) {
+      stand = { y: hip.y, leg: dist(hip, knee) + dist(knee, ankle) };
+      if ($('tip').textContent.startsWith('Body not')) feedback('Stand straight, then start squatting');
+    } else if (k < START && stand) {
+      squatting = true; lowest = 180; maxFront = maxBack = maxDrop = 0;
+      feedback('Squatting...', 'Keep going down with control');
+    }
+  }
+
+  // live problems, shown in red while they happen
+  faults = {};
+  if (lean > FRONT || lean < -BACK) faults.torso = true;
+  if (squatting) {
+    lowest = Math.min(lowest, k);
+    maxFront = Math.max(maxFront, lean);
+    maxBack = Math.max(maxBack, -lean);
+    maxDrop = Math.max(maxDrop, (hip.y - stand.y) / stand.leg);
+    if (rising && lowest > DEEP && k > lowest + 10) faults.leg = true;   // coming up too early
+    if (k < 115 && maxDrop < DROP) faults.hip = true;
+    if (faults.torso) feedback('⚠️ Watch your back', lean > 0 ? 'Leaning too far forward' : 'Leaning backward', 'Keep your chest up', 'bad');
+    else if (faults.leg) feedback('⚠️ Not deep enough yet', `Target knee angle is ${DEEP}° or less`, 'Go a little lower next time, only as far as is comfortable', 'bad');
+    else if (k <= DEEP) feedback('🔥 Good depth! Now stand up', 'Knee angle reached the target', 'Push through your whole foot', 'good');
+    if (k > STAND) finishRep();
+  }
+}
+
+// ---------- skeleton on the camera picture ----------
+const BONES = [[11,12,'torso'],[11,23,'torso'],[12,24,'torso'],[23,24,'hip'],[23,25,'leg'],[24,26,'leg'],[25,27,'leg'],[26,28,'leg'],
+  [27,29,'foot'],[29,31,'foot'],[28,30,'foot'],[30,32,'foot'],[11,13,'arm'],[13,15,'arm'],[12,14,'arm'],[14,16,'arm']];
+function drawSkeleton(points) {
+  const w = canvas.width, h = canvas.height, u = Math.max(w, h) / 640;
+  ctx.clearRect(0, 0, w, h);
+  if (!points) return;
+  const bad = performance.now() < heldUntil ? { ...held, ...faults } : faults;
+  const p = points.map(q => ({ x: q.x * w, y: q.y * h, v: q.visibility }));
+  const red = '#ff2d4d', green = '#2dffa6';
+  const badJoint = i => (bad.torso && (i === 11 || i === 12)) || ((bad.torso || bad.hip || bad.leg) && (i === 23 || i === 24)) || (bad.leg && (i === 25 || i === 26));
+  ctx.lineCap = 'round';
+  for (const [a, b, part] of BONES) {
+    if (p[a].v < 0.4 || p[b].v < 0.4) continue;
+    const c = bad[part] ? red : green;
+    ctx.strokeStyle = ctx.shadowColor = c; ctx.shadowBlur = 14 * u; ctx.lineWidth = (bad[part] ? 9 : 5) * u;
+    ctx.beginPath(); ctx.moveTo(p[a].x, p[a].y); ctx.lineTo(p[b].x, p[b].y); ctx.stroke();
+  }
+  for (const i of [11,12,13,14,15,16,23,24,25,26,27,28]) {
+    if (p[i].v < 0.4) continue;
+    const isBad = badJoint(i), r = (isBad ? 10 + 3 * Math.sin(performance.now() / 90) : 6) * u;
+    ctx.fillStyle = ctx.shadowColor = isBad ? red : '#ffffff'; ctx.shadowBlur = 18 * u;
+    ctx.beginPath(); ctx.arc(p[i].x, p[i].y, r, 0, 7); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+}
+
+// ---------- 3D anatomy model (ai_fitness_anatomy_starter.glb), drawn with plain WebGL ----------
+const MODEL_FILE = 'ai_fitness_anatomy_starter.glb';
+const glCanvas = document.createElement('canvas');
+glCanvas.width = 600; glCanvas.height = 800;
+const gl = glCanvas.getContext('webgl', { premultipliedAlpha: true });
+let parts = [], modelError = gl ? '' : 'This browser cannot show 3D (WebGL is off)';
+let panX = 0, userYaw = 0, fixedView = null, shownYaw = 0, pose3d = null, loc = {}, picked = null, tap = null;
+
+// vectors [x, y, z]: y is up, z points toward the viewer
+const vadd = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
+const vsub = (a, b) => vadd(a, b, -1);
+const vmid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vnorm = a => { const d = Math.hypot(...a) || 1; return [a[0] / d, a[1] / d, a[2] / d]; };
+
+// joint positions of the model in its standing pose (side -1 = left of screen)
+const REST = { hips: [0, 0.86, 0], chest: [0, 1.42, 0], head: [0, 1.70, 0] };
+for (const [n, s] of [['L', -1], ['R', 1]]) Object.assign(REST, {
+  ['sh' + n]: [0.21 * s, 1.40, 0], ['el' + n]: [0.27 * s, 1.12, 0], ['wr' + n]: [0.30 * s, 0.84, -0.01], ['ha' + n]: [0.33 * s, 0.68, 0.02],
+  ['hp' + n]: [0.12 * s, 0.84, 0], ['kn' + n]: [0.14 * s, 0.45, 0], ['an' + n]: [0.15 * s, 0.09, 0], ['to' + n]: [0.15 * s, 0.05, 0.17]
+});
+// body segments: [from joint, to joint]
+const SEGMENTS = { pelvis: ['hips', 'chest'], torso: ['hips', 'chest'], head: ['chest', 'head'] };
+for (const n of ['L', 'R']) Object.assign(SEGMENTS, {
+  ['upper' + n]: ['sh' + n, 'el' + n], ['fore' + n]: ['el' + n, 'wr' + n], ['hand' + n]: ['wr' + n, 'ha' + n],
+  ['thigh' + n]: ['hp' + n, 'kn' + n], ['shank' + n]: ['kn' + n, 'an' + n], ['foot' + n]: ['an' + n, 'to' + n]
+});
+
+function describe(name) {
+  const n = name.endsWith('_R') || name.includes('_R_') ? 'R' : 'L';
+  const is = re => re.test(name);
+  const segment = is(/^(Skull|Mandible)/) ? 'head' : is(/^(Pelvis|Hip_Glut)/) ? 'pelvis'
+    : is(/^(Humerus|Deltoid|Biceps|Triceps)/) ? 'upper' + n : is(/^(Elbow|Radius|Ulna|Forearm)/) ? 'fore' + n
+    : is(/^(Carpals|Palm|Finger|Thumb)/) ? 'hand' + n : is(/^(Femur|Quadriceps|Adductors|Hamstrings)/) ? 'thigh' + n
+    : is(/^(Patella|Tibia|Fibula|Gastroc|Tibialis)/) ? 'shank' + n : is(/^(Foot|Metatarsals)/) ? 'foot' + n : 'torso';
+  const muscle = is(/Deltoid|Biceps|Triceps|Forearm_|Glut|Quadriceps|Adductors|Hamstrings|Gastroc|Tibialis|Pectoralis|Abdominis|Oblique|Latissimus|Erector/);
+  const group = is(/Quadriceps/) ? 'quads' : is(/Glut/) ? 'glutes' : is(/Hamstrings/) ? 'hams' : is(/Abdominis|Oblique|Erector/) ? 'core' : is(/Gastroc/) ? 'calves' : null;
+  return { name, segment, muscle, group };
+}
+
+function setupShader() {
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, `
+    attribute vec3 p, n, c; uniform mat4 m; uniform mat3 nm; varying vec3 vn, vc;
+    void main() { vn = nm * n; vc = c; gl_Position = m * vec4(p, 1.0); }`], [gl.FRAGMENT_SHADER, `
+    precision mediump float; varying vec3 vn, vc; uniform vec3 tint; uniform float mixTint, alpha, glow, idPass;
+    void main() {
+      if (idPass > 0.5) { gl_FragColor = vec4(tint, 1.0); return; }
+      vec3 N = normalize(vn); if (N.z < 0.0) N = -N;
+      vec3 L = normalize(vec3(-0.45, 0.6, 0.65));
+      float light = 0.3 + 0.7 * max(dot(N, L), 0.0);
+      float shine = pow(max(dot(N, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 36.0);
+      float rim = pow(max(1.0 - N.z, 0.0), 3.0);
+      bool tendon = vc.r - vc.b > 0.05;
+      vec3 base = (tendon || mixTint < 0.5) ? vc : tint * vc.r * 1.12;
+      vec3 col = base * (light + glow) + vec3(shine * 0.28) + vec3(0.15, 0.7, 1.0) * rim * 0.3;
+      gl_FragColor = vec4(col * alpha, alpha);
+    }`]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog); gl.useProgram(prog);
+  for (const a of ['p', 'n', 'c']) { loc[a] = gl.getAttribLocation(prog, a); gl.enableVertexAttribArray(loc[a]); }
+  for (const u of ['m', 'nm', 'tint', 'mixTint', 'alpha', 'glow', 'idPass']) loc[u] = gl.getUniformLocation(prog, u);
+}
+
+// ---------- better shapes: built from the position and size of each part in the model file ----------
+const IVORY = [0.91, 0.86, 0.72], TENDON = [0.93, 0.88, 0.78], DARK = [0.08, 0.09, 0.13];
+
+// a smooth surface: point(u, v) and colour(u, v), with u and v from 0 to 1
+function surface(out, nu, nv, point, colour) {
+  const vertex = (u, v) => {
+    const e = 0.004, uu = Math.min(1 - e, Math.max(e, u));
+    const du = vsub(point(uu + e, v), point(uu - e, v)), dv = vsub(point(uu, v + e), point(uu, v - e));
+    out.P.push(...point(u, v)); out.N.push(...vnorm(vcross(du, dv))); out.C.push(...colour(u, v));
+  };
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const a = i / nu, b = (i + 1) / nu, c = j / nv, d = (j + 1) / nv;
+    for (const [u, v] of [[a, c], [b, c], [b, d], [a, c], [b, d], [a, d]]) vertex(u, v);
+  }
+}
+
+// a rounded shape along the line from a to b; radius(t, angle) gives [width, depth]
+function spindle(out, a, b, radius, colour) {
+  const u = vnorm(vsub(b, a));
+  const s = vnorm(vcross(u, Math.abs(u[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1])), f = vcross(s, u);
+  surface(out, 22, 28, (t, v) => {
+    const angle = v * Math.PI * 2, [w, d] = radius(t, angle);
+    return vadd(vadd(vadd(a, vsub(b, a), t), s, Math.cos(angle) * w), f, Math.sin(angle) * d);
+  }, (t, v) => colour(t, v * Math.PI * 2));
+}
+
+// muscle belly with fibres, thinning into pale tendons at both ends
+function belly(out, a, b, width, depth) {
+  spindle(out, a, b, (t, angle) => {
+    const size = (0.13 + 0.87 * Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.75)) * (1 + 0.05 * Math.sin(angle * 9));
+    return [width * size, depth * size];
+  }, (t, angle) => {
+    if (t < 0.1 || t > 0.9) return TENDON;
+    const shade = 0.83 + 0.17 * Math.sin(angle * 18 + t * 5);
+    return [shade, shade, shade];   // grey here; the colour is added when drawing
+  });
+}
+
+function ball(out, c, rx, ry, rz, colour = () => IVORY) {
+  const point = (u, v) => {
+    const lat = (u - 0.5) * Math.PI, lon = v * Math.PI * 2;
+    return [c[0] + rx * Math.cos(lat) * Math.cos(lon), c[1] + ry * Math.sin(lat), c[2] + rz * Math.cos(lat) * Math.sin(lon)];
+  };
+  surface(out, 40, 56, point, (u, v) => colour(point(u, v)));
+}
+
+function longBone(out, a, b, r) {
+  spindle(out, a, b, t => {
+    const ends = Math.exp(-(((t - 0.04) / 0.075) ** 2)) + Math.exp(-(((t - 0.96) / 0.075) ** 2));
+    const size = r * Math.min(1, t * 14, (1 - t) * 14) ** 0.5 * (1 + 0.9 * ends);
+    return [size, size * 0.9];
+  }, () => IVORY);
+}
+
+function buildShape(name, points) {
+  const out = { P: [], N: [], C: [] };
+  const all = [];
+  for (let i = 0; i < points.length; i += 3) all.push([points[i], points[i + 1], points[i + 2]]);
+  const lo = [0, 1, 2].map(k => Math.min(...all.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...all.map(p => p[k])));
+  const c = vmid(lo, hi), h = vsub(hi, c);
+  const average = list => [0, 1, 2].map(k => list.reduce((s, p) => s + p[k], 0) / list.length);
+  const end = top => average(all.filter(p => top ? p[1] > hi[1] - h[1] * 0.2 : p[1] < lo[1] + h[1] * 0.2));
+  const side = c[0] < 0 ? -1 : 1;
+  const bone = name.match(/^(Femur|Tibia|Fibula|Humerus|Radius|Ulna)/);
+
+  if (bone) {
+    longBone(out, end(true), end(false), { Femur: 0.024, Tibia: 0.022, Fibula: 0.009, Humerus: 0.019, Radius: 0.011, Ulna: 0.01 }[bone[1]]);
+  } else if (name.includes('Spine')) {
+    spindle(out, [c[0], lo[1], c[2] - 0.025], [c[0], hi[1], c[2] - 0.025], t => {
+      const r = 0.015 + 0.013 * Math.abs(Math.sin(t * Math.PI * (name.startsWith('Thoracic') ? 11 : 5)));
+      return [r, r];
+    }, () => IVORY);
+  } else if (name.startsWith('Rib_')) {
+    const W = Math.max(Math.abs(lo[0]), Math.abs(hi[0]));
+    const path = t => [side * (0.015 + W * 0.93 * Math.sin(t * Math.PI * 0.92)), hi[1] - 0.01 - 0.055 * t, -0.075 * Math.cos(t * Math.PI * 0.92) - 0.005];
+    surface(out, 24, 8, (t, v) => vadd(path(t), [side * Math.sin(t * Math.PI) * Math.cos(v * 6.283), Math.sin(v * 6.283), Math.cos(t * Math.PI) * Math.cos(v * 6.283)], 0.0065), () => IVORY);
+  } else if (name === 'Skull') {
+    ball(out, c, h[0] * 0.92, h[1] * 0.84, h[2] * 1.04, p => {
+      const eye = [-1, 1].some(s => ((p[0] - c[0] - s * 0.036) / 0.025) ** 2 + ((p[1] - c[1] + 0.012) / 0.021) ** 2 < 1);
+      const nose = Math.abs(p[0] - c[0]) < 0.012 - Math.abs(p[1] - c[1] + 0.052) * 0.5;
+      return p[2] > c[2] + 0.04 && (eye || nose) ? DARK : IVORY;
+    });
+  } else if (name === 'Mandible') {
+    spindle(out, [c[0] - 0.062, c[1] + 0.02, c[2] + 0.015], [c[0] + 0.062, c[1] + 0.02, c[2] + 0.015], t => {
+      const r = 0.011 + 0.014 * Math.sin(Math.PI * t);
+      return [r, r * 1.7 + 0.02 * Math.sin(Math.PI * t)];
+    }, () => IVORY);
+  } else if (name === 'Pelvis') {
+    for (const s of [-1, 1]) {
+      ball(out, [s * 0.095, c[1] + 0.035, -0.02], 0.075, 0.07, 0.028);
+      longBone(out, [s * 0.11, c[1] + 0.02, -0.01], [s * 0.015, lo[1] + 0.035, 0.055], 0.017);
+    }
+    spindle(out, [0, hi[1] - 0.03, -0.055], [0, lo[1] + 0.05, -0.05], t => [0.045 * (1 - t) + 0.01, 0.02], () => IVORY);
+  } else if (name === 'Ribcage_Core') {
+    // left out: it only hid the ribs
+  } else if (/Quadriceps/.test(name)) {
+    const x = c[0], top = hi[1], low = lo[1], z = c[2] + h[2] * 0.25;
+    belly(out, [x, top, z], [x, low, z - 0.02], h[0] * 0.42, h[2] * 0.6);                                      // rectus femoris
+    belly(out, [x + side * 0.035, top - 0.03, c[2]], [x + side * 0.008, low + 0.015, z - 0.035], h[0] * 0.44, h[2] * 0.58);   // outer
+    belly(out, [x - side * 0.012, top - 0.12, c[2]], [x - side * 0.022, low + 0.01, z - 0.035], h[0] * 0.4, h[2] * 0.52);     // inner
+  } else if (/Hamstrings|Gastrocnemius/.test(name)) {
+    for (const s of [-1, 1]) belly(out, [c[0] + s * h[0] * 0.3, hi[1], c[2] - h[2] * 0.2], [c[0] + s * h[0] * 0.42, lo[1], c[2] - h[2] * 0.3], h[0] * 0.5, h[2] * 0.6);
+  } else if (/Abdominis/.test(name)) {
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const y = hi[1] - (i + 0.5) * h[1] / 2;
+      belly(out, [c[0] + s * h[0] * 0.48, y + h[1] * 0.27, c[2]], [c[0] + s * h[0] * 0.48, y - h[1] * 0.27, c[2]], h[0] * 0.44, h[2] * 0.6);
+    }
+  } else if (/Pectoralis/.test(name)) {
+    const inner = c[0] - side * h[0], outer = c[0] + side * h[0];
+    for (const k of [-0.5, 0.1, 0.65]) belly(out, [inner, c[1] + k * h[1], c[2]], [outer, c[1] + h[1] * 0.45, c[2] - 0.02], h[1] * 0.4, h[2] * 0.6);
+  } else if (/Deltoid/.test(name)) {
+    for (const k of [-0.55, 0, 0.55]) belly(out, [c[0] - side * 0.015, hi[1], c[2] + k * h[2]], [c[0] + side * 0.02, lo[1], c[2]], h[0] * 0.42, h[2] * 0.34);
+  } else if (/Glut/.test(name)) {
+    belly(out, [c[0] - side * 0.06, hi[1], c[2] - 0.015], [c[0] + side * 0.05, lo[1] - 0.02, c[2] - 0.005], h[0] * 0.66, h[2] * 0.66);
+  } else if (/Biceps|Triceps|Forearm_|Adductors|Tibialis|Oblique|Latissimus|Erector/.test(name)) {
+    const thin = /Latissimus|Oblique/.test(name) ? 0.6 : 0.72;
+    belly(out, end(true), end(false), h[0] * thin, h[2] * thin);
+  } else return null;   // hands, feet and the rest stay as they are
+  return out;
+}
+
+async function loadModel() {
+  if (!gl) return;
+  try {
+    const res = await fetch(MODEL_FILE);
+    if (!res.ok) throw new Error(res.status);
+    const buf = await res.arrayBuffer(), dv = new DataView(buf);
+    const jsonLength = dv.getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLength)));
+    const binStart = 20 + jsonLength + 8;
+    const read = index => {
+      const a = json.accessors[index], v = json.bufferViews[a.bufferView];
+      const Type = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType];
+      const size = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type];
+      const start = binStart + (v.byteOffset || 0) + (a.byteOffset || 0), bytes = Type.BYTES_PER_ELEMENT;
+      const stride = v.byteStride || size * bytes, out = new Type(a.count * size);
+      for (let i = 0; i < a.count; i++) out.set(new Type(buf.slice(start + i * stride, start + i * stride + size * bytes)), i * size);
+      return { data: out, size, count: a.count, type: a.componentType };
+    };
+    setupShader();
+    const buffer = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
+    parts = json.nodes.filter(node => node.mesh !== undefined).map(node => {
+      const prim = json.meshes[node.mesh].primitives[0];
+      const pos = read(prim.attributes.POSITION), idx = read(prim.indices);
+      // the file uses z as "up" and -y as "front": turn it so y is up and z is front
+      const points = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const [x, y, z] = pos.data.subarray(i * 3, i * 3 + 3);
+        points.set([x, z, -y], i * 3);
+      }
+      let shape = buildShape(node.name, points);
+      if (!shape) {   // keep the original triangles
+        shape = { P: [], N: [], C: [] };
+        for (let t = 0; t < idx.count; t += 3) {
+          const v = [0, 1, 2].map(j => idx.data[t + j]);
+          const [a, b, c] = v.map(i => Array.from(points.subarray(i * 3, i * 3 + 3)));
+          const normal = vnorm(vcross(vsub(b, a), vsub(c, a)));
+          for (const i of v) { shape.P.push(...points.subarray(i * 3, i * 3 + 3)); shape.N.push(...normal); shape.C.push(...IVORY); }
+        }
+      }
+      const total = shape.P.length / 3, centre = [0, 0, 0];
+      shape.P.forEach((value, i) => centre[i % 3] += value / total);
+      return { ...describe(node.name), count: total, p: buffer(new Float32Array(shape.P)), n: buffer(new Float32Array(shape.N)), c: buffer(new Float32Array(shape.C)), centre };
+    }).filter(part => part.count);
+  } catch (e) {
+    modelError = 'Cannot load ' + MODEL_FILE + ' (upload it next to index.html)';
+  }
+}
+
+// axes of a segment: across the body, along the bone, toward the front
+function frame(from, to, across) {
+  const u = vnorm(vsub(to, from));
+  let f = vcross(across, u);
+  if (Math.hypot(...f) < 0.15) f = vcross([0, 0, 1], u);
+  f = vnorm(f);
+  return [vnorm(vcross(u, f)), u, f];
+}
+
+// turn the pose landmarks into joint positions, keeping the model's own bone lengths
+function retarget(world, mirrored) {
+  const P = world.map(q => [mirrored ? -q.x : q.x, -q.y, -(q.z || 0)]);
+  const [L, R] = mirrored ? [0, 1] : [1, 0];   // which body side goes to the left of the model
+  const flat = v => vnorm([v[0], 0, v[2]]);
+  const hips = flat(vsub(P[23 + R], P[23 + L])), shoulders = flat(vsub(P[11 + R], P[11 + L]));
+  const across = vnorm(vadd(hips, shoulders));
+  const J = { hips: [0, 0, 0] };
+  const length = (a, b) => Math.hypot(...vsub(REST[b], REST[a]));
+  const place = (to, from, dir) => J[to] = vadd(J[from], vnorm(dir), length(from, to));
+  place('chest', 'hips', vsub(vmid(P[11], P[12]), vmid(P[23], P[24])));
+  const spine = vsub(J.chest, J.hips);
+  place('head', 'chest', vadd(vnorm(spine), [0, 1, 0]));
+  for (const [n, o] of [['L', L], ['R', R]]) {
+    const s = n === 'L' ? -1 : 1;
+    J['sh' + n] = vadd(vadd(J.chest, across, 0.21 * s), vnorm(spine), -0.02);
+    J['hp' + n] = vadd(vadd(J.hips, across, 0.12 * s), [0, 1, 0], -0.02);
+    place('el' + n, 'sh' + n, vsub(P[13 + o], P[11 + o]));
+    place('wr' + n, 'el' + n, vsub(P[15 + o], P[13 + o]));
+    place('ha' + n, 'wr' + n, vsub(P[19 + o], P[15 + o]));
+    place('kn' + n, 'hp' + n, vsub(P[25 + o], P[23 + o]));
+    place('an' + n, 'kn' + n, vsub(P[27 + o], P[25 + o]));
+    place('to' + n, 'an' + n, vsub(P[31 + o], P[29 + o]));
+  }
+  const floor = Math.min(J.anL[1], J.anR[1]) - 0.09;   // feet stay on the floor
+  const ankle = vmid(J.anL, J.anR);
+  const ahead = vcross(across, [0, 1, 0]);   // where the body is facing
+  const centre = vadd([ankle[0] * 0.5, floor, ankle[2] * 0.5], ahead, 0.1);
+  for (const k in J) J[k] = vsub(J[k], centre);
+  return { J, across };
+}
+
+function segmentTransforms({ J, across }) {
+  const out = {};
+  for (const [name, [a, b]] of Object.entries(SEGMENTS)) {
+    let to = J[b];
+    if (name === 'pelvis') to = vadd(J[a], vadd(vnorm(vsub(J[b], J[a])), [0, 1, 0]));   // pelvis tilts less than the back
+    const rest = frame(REST[a], REST[b], [1, 0, 0]), live = frame(J[a], to, across);
+    // R = live axes * rest axes (transposed)
+    const R = [0, 1, 2].map(row => [0, 1, 2].map(col => live[0][row] * rest[0][col] + live[1][row] * rest[1][col] + live[2][row] * rest[2][col]));
+    const t = vsub(J[a], R.map(r => vdot(r, REST[a])));
+    out[name] = { R, t };
+  }
+  return out;
+}
+
+const STANDING = () => ({ J: { ...REST }, across: [1, 0, 0] });
+
+function drawStage() {
+  g.clearRect(0, 0, 600, 800);
+  g.strokeStyle = '#0ea5e91f'; g.lineWidth = 1;
+  for (let x = 0; x <= 600; x += 50) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 800); g.stroke(); }
+  for (let y = 0; y <= 800; y += 50) { g.beginPath(); g.moveTo(0, y); g.lineTo(600, y); g.stroke(); }
+  g.strokeStyle = '#22d3ee'; g.shadowColor = '#22d3ee'; g.shadowBlur = 20; g.lineWidth = 3;
+  for (const r of [150, 215]) { g.beginPath(); g.ellipse(300, 748, r, r * 0.16, 0, 0, 7); g.stroke(); }
+  g.shadowBlur = 0;
+}
+
+// called for each new camera frame
+function updateModel(world, mirrored) {
+  if (!world) { pose3d = null; return; }
+  const next = retarget(world, mirrored);
+  if (pose3d) {   // smoothing
+    for (const k in next.J) next.J[k] = vadd(pose3d.J[k], vsub(next.J[k], pose3d.J[k]), 0.5);
+    next.across = vnorm(vadd(pose3d.across, vsub(next.across, pose3d.across), 0.25));
+  }
+  pose3d = next;
+}
+
+// called on every screen refresh, so you can rotate the model at any time
+function paintModel() {
+  drawStage();
+  g.textAlign = 'center'; g.font = '20px system-ui'; g.fillStyle = '#7dd3fc';
+  if (modelError || !parts.length) { g.fillText(modelError || 'Loading 3D model...', 300, 400, 570); return; }
+
+  const frontX = pose3d ? -pose3d.across[2] : 0;   // turn a little toward the face
+  // front direction of the body, used by the Front / Side / Back buttons
+  const [ax, , az] = (pose3d || STANDING()).across;
+  const yaw = fixedView === null ? userYaw - 0.35 * frontX : Math.atan2(az, ax) + fixedView;
+  shownYaw = yaw;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), pitch = 0.08, cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const V = [[cy, 0, sy], [sp * sy, cp, -sp * cy], [-cp * sy, sp, cp * cy]];   // camera rotation
+  const S = 335;                                                               // pixels per metre
+  const across = Object.values((pose3d || STANDING()).J).map(v => vdot(V[0], v));
+  panX += (-(Math.min(...across) + Math.max(...across)) / 2 - panX) * 0.15;
+  const screen = v => ({ x: 300 + (vdot(V[0], v) + panX) * S, y: 748 - vdot(V[1], v) * S });
+  const T = segmentTransforms(pose3d || STANDING());
+  const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 160);
+  const centres = {};
+
+  gl.viewport(0, 0, 600, 800);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  function setMatrix(R, t) {
+    const M = V.map(row => [0, 1, 2].map(c => row[0] * R[0][c] + row[1] * R[1][c] + row[2] * R[2][c]));
+    const tv = V.map(row => vdot(row, t));
+    const sx = S / 300, syy = S / 400;
+    gl.uniformMatrix4fv(loc.m, false, [
+      M[0][0] * sx, M[1][0] * syy, -M[2][0] * 0.4, 0,
+      M[0][1] * sx, M[1][1] * syy, -M[2][1] * 0.4, 0,
+      M[0][2] * sx, M[1][2] * syy, -M[2][2] * 0.4, 0,
+      (tv[0] + panX) * sx, tv[1] * syy + (400 - 748) / 400, -tv[2] * 0.4, 1]);
+    gl.uniformMatrix3fv(loc.nm, false, [M[0][0], M[1][0], M[2][0], M[0][1], M[1][1], M[2][1], M[0][2], M[1][2], M[2][2]]);
+  }
+  const items = [];
+  for (const part of parts) {
+    if ((mode === 'bones' && part.muscle) || (mode === 'muscles' && !part.muscle && part.segment !== 'head' && !/hand|foot/.test(part.segment))) continue;
+    const { R, t } = T[part.segment];
+    const v = part.group ? (level[part.group] || 0) : 0;
+    let alpha = 1;
+    if (part.muscle && mode === 'both') alpha = v > 0.2 ? 0.96 : 0.82;
+    const centre = vadd([vdot(R[0], part.centre), vdot(R[1], part.centre), vdot(R[2], part.centre)], t);
+    items.push({ part, R, t, v, alpha, centre, z: vdot(V[2], centre) });
+  }
+  // solid parts first, then see-through parts from back to front
+  items.sort((a, b) => (a.alpha < 1) - (b.alpha < 1) || a.z - b.z);
+  for (const { part, R, t, v, alpha, centre, z } of items) {
+    setMatrix(R, t);
+    const active = part.group && v > 0.2;
+    let tint = [0.56, 0.2, 0.22], amount = part.muscle ? 1 : 0;
+    if (active) { tint = heat(v).match(/\d+/g).map(n => n / 255); amount = 1; }
+    gl.uniform3fv(loc.tint, tint);
+    gl.uniform1f(loc.mixTint, amount);
+    gl.uniform1f(loc.alpha, alpha);
+    gl.uniform1f(loc.glow, part === picked ? 0.8 : active ? v * 0.4 * pulse : 0);
+    gl.uniform1f(loc.idPass, 0);
+    gl.depthMask(alpha === 1 || alpha > 0.9);
+    for (const a of ['p', 'n', 'c']) { gl.bindBuffer(gl.ARRAY_BUFFER, part[a]); gl.vertexAttribPointer(loc[a], 3, gl.FLOAT, false, 0, 0); }
+    gl.drawArrays(gl.TRIANGLES, 0, part.count);
+    if (part.group && part.muscle && (!centres[part.group] || z > centres[part.group].z)) centres[part.group] = { z, ...screen(centre) };
+  }
+  gl.depthMask(true);
+  g.drawImage(glCanvas, 0, 0);
+  if (tap) pickPart(items, setMatrix);   // runs after the picture has been copied
+  if (picked) {
+    const label = picked.name.replace(/_L(?=_|$)|_R(?=_|$)|_1\.\d+/g, '').replace(/_/g, ' ');
+    g.fillStyle = '#030a18ee'; g.fillRect(100, 10, 400, 40);
+    g.strokeStyle = '#22d3ee'; g.strokeRect(100, 10, 400, 40);
+    g.fillStyle = '#fff'; g.font = 'bold 20px system-ui'; g.textAlign = 'center';
+    g.fillText(label + (picked.muscle ? ' (muscle)' : ' (bone)'), 300, 37, 380);
+  }
+
+  // glow and name tags for the working muscles
+  const tags = Object.entries(centres).filter(([k]) => (level[k] || 0) > 0.35).sort((a, b) => a[1].y - b[1].y);
+  const nextY = [0, 0];
+  for (const [key, p] of tags) {
+    const color = heat(level[key]);
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const halo = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 55);
+    halo.addColorStop(0, color.replace('rgb(', 'rgba(').replace(')', `,${0.3 * level[key] * pulse})`));
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = halo; g.fillRect(p.x - 55, p.y - 55, 110, 110);
+    g.restore();
+    const right = (key === 'quads') === (screen(vcross((pose3d || STANDING()).across, [0, 1, 0])).x > 300);
+    const i = right ? 1 : 0, y = nextY[i] || 84;   // tags sit at the top, clear of the body
+    nextY[i] = y + 54;
+    const x = right ? 464 : 6;
+    g.save();
+    g.strokeStyle = color; g.lineWidth = 2; g.shadowColor = color; g.shadowBlur = 10;
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(right ? x : x + 130, y); g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fill();
+    g.fillStyle = '#030a18ee'; g.fillRect(x, y - 22, 130, 44); g.strokeRect(x, y - 22, 130, 44);
+    g.shadowBlur = 0; g.textAlign = 'left';
+    g.fillStyle = '#fff'; g.font = 'bold 16px system-ui'; g.fillText(MUSCLES[key], x + 8, y - 3, 116);
+    g.fillStyle = color; g.font = 'bold 13px system-ui'; g.fillText('● ' + word(level[key]), x + 8, y + 15);
+    g.restore();
+  }
+}
+
+// find the tapped part: draw every part in its own colour, then read the pixel under the finger
+function pickPart(items, setMatrix) {
+  gl.disable(gl.BLEND); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  items.forEach(({ part, R, t }, i) => {
+    setMatrix(R, t);
+    gl.uniform1f(loc.idPass, 1);
+    gl.uniform3f(loc.tint, (i + 1) / 255, 0, 0);
+    for (const a of ['p', 'n', 'c']) { gl.bindBuffer(gl.ARRAY_BUFFER, part[a]); gl.vertexAttribPointer(loc[a], 3, gl.FLOAT, false, 0, 0); }
+    gl.drawArrays(gl.TRIANGLES, 0, part.count);
+  });
+  const pixel = new Uint8Array(4);
+  gl.readPixels(tap.x, 800 - tap.y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  picked = pixel[3] ? items[pixel[0] - 1].part : null;
+  tap = null;
+}
+
+function setView(name) {
+  fixedView = name === 'auto' ? null : Number(name);
+  if (name === 'auto') userYaw = 0;
+  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('active', x.dataset.view === name));
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+// drag to rotate, tap to name a part
+let dragX = null, downX = 0, downY = 0;
+model.addEventListener('pointerdown', e => { dragX = downX = e.clientX; downY = e.clientY; model.setPointerCapture(e.pointerId); });
+model.addEventListener('pointermove', e => {
+  if (dragX === null || Math.abs(e.clientX - downX) < 6) return;
+  if (fixedView !== null || !document.querySelector('[data-view="auto"]').classList.contains('active')) {
+    userYaw = shownYaw + 0.35 * (pose3d ? -pose3d.across[2] : 0);
+    fixedView = null;
+    document.querySelectorAll('[data-view]').forEach(x => x.classList.remove('active'));
+    document.querySelector('[data-view="auto"]').classList.add('active');
+  }
+  userYaw += (e.clientX - dragX) * 0.012; dragX = e.clientX;
+});
+model.addEventListener('pointerup', e => {
+  if (Math.abs(e.clientX - downX) < 6 && Math.abs(e.clientY - downY) < 6) {
+    const r = model.getBoundingClientRect();
+    tap = { x: Math.round((e.clientX - r.left) * 600 / r.width), y: Math.round((e.clientY - r.top) * 800 / r.height) };
+  }
+  dragX = null;
+});
+model.addEventListener('pointercancel', () => dragX = null);
+
+function render(points, width, height, world, mirrored) {
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  analyze(points, width, height);
+  drawSkeleton(points);
+  updateModel(world, mirrored);
+}
+
+// ---------- demo mode: simulated squats (no camera needed) ----------
+function demoWorld(points) {   // the same pose in metres, for the 3D model
+  const half = i => (i <= 16 || i === 19 || i === 20) ? 0.18 : 0.11;
+  const cx = (points[23].x + points[24].x) / 2, cy = (points[23].y + points[24].y) / 2;
+  return points.map((q, i) => ({ x: (q.x - cx) * 480 / 312, y: (q.y - cy) * 640 / 312, z: (i % 2 ? 1 : -1) * half(i) }));
+}
+function demoPose(depth, leanDeg) {
+  const W = 480, H = 640, L = 125, r = d => d * Math.PI / 180;
+  const ank = { x: 225, y: 560 }, sa = r(30 * depth), ta = r(88 * depth), la = r(leanDeg);
+  const knee = { x: ank.x + L * Math.sin(sa), y: ank.y - L * Math.cos(sa) };
+  const hip = { x: knee.x - L * Math.sin(ta), y: knee.y - L * Math.cos(ta) };
+  const sh = { x: hip.x + L * 1.2 * Math.sin(la), y: hip.y - L * 1.2 * Math.cos(la) };
+  const el = { x: sh.x + 12 + 60 * depth, y: sh.y + 90 - 65 * depth };
+  const wr = { x: el.x + 18 + 60 * depth, y: el.y + 72 - 68 * depth };
+  const pts = Array.from({ length: 33 }, () => ({ x: (sh.x + 8) / W, y: (sh.y - 55) / H, z: 0, visibility: 1 }));
+  const set = (i, p, o) => pts[i + o] = { x: (p.x + o * 7) / W, y: p.y / H, z: o * 0.1, visibility: 1 };
+  for (const o of [0, 1]) {
+    set(11, sh, o); set(13, el, o); set(15, wr, o); set(19, { x: wr.x + 14, y: wr.y + 4 }, o);
+    set(23, hip, o); set(25, knee, o); set(27, ank, o);
+    set(29, { x: ank.x - 16, y: 578 }, o); set(31, { x: ank.x + 48, y: 578 }, o);
+  }
+  return pts;
+}
+
+let demoOn = false, stream = null, pose = null, facingMode = 'user', lastTime = -1, demoStart = 0;
+const DEMO = [[1, 32], [1, 34], [0.62, 26], [1, 62]];   // [depth, lean]: two good, one shallow, one leaning
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (demoOn) {
+    const t = Math.max(0, now - demoStart) / 4200, [depth, lean] = DEMO[Math.floor(t) % DEMO.length];
+    const wave = clamp(Math.sin(clamp((t % 1 - 0.1) / 0.8) * Math.PI) * 1.15);
+    const points = demoPose(depth * wave, 3 + (lean - 3) * wave);
+    render(points, 480, 640, demoWorld(points), false);
+  } else if (stream && pose && video.readyState >= 2 && video.currentTime !== lastTime) {
+    lastTime = video.currentTime;
+    const result = pose.detectForVideo(video, performance.now());
+    render(result.landmarks[0], video.videoWidth, video.videoHeight, result.worldLandmarks[0], facingMode === 'user');
+  }
+  paintModel();
+}
+
+function stopAll() {
+  demoOn = false; $('demo').classList.remove('active');
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null; pose3d = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+async function startCamera() {
+  $('start').disabled = $('flip').disabled = $('demo').disabled = true;
+  try {
+    stopAll(); reset();
+    show('msg', 'Opening camera...');
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
+    video.srcObject = stream;
+    await video.play();
+    $('cambox').classList.toggle('mirror', facingMode === 'user');
+    $('cambox').style.aspectRatio = video.videoWidth + '/' + video.videoHeight;
+    if (!pose) {
+      show('msg', 'Loading AI model (please wait)...');
+      const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+      const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
+      pose = await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN + '/wasm'), {
+        baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task' },
+        runningMode: 'VIDEO', numPoses: 1
+      });
+    }
+    show('msg', ''); show('badge', '● LIVE');
+    speak('Ready. Turn sideways and stand straight.');
+  } catch (e) {
+    stopAll();
+    show('msg', 'Error: ' + e.message); show('badge', 'Camera off');
+  }
+  $('start').disabled = $('flip').disabled = $('demo').disabled = false;
+}
+
+$('start').onclick = startCamera;
+$('flip').onclick = () => { facingMode = facingMode === 'user' ? 'environment' : 'user'; startCamera(); };
+$('demo').onclick = () => {
+  const on = !demoOn;
+  stopAll(); reset(); show('msg', '');
+  demoOn = on; demoStart = performance.now();
+  $('demo').classList.toggle('active', on);
+  $('cambox').classList.remove('mirror'); $('cambox').style.aspectRatio = '3/4';
+  show('badge', on ? 'DEMO: simulated data, not a camera' : 'Camera off');
+};
+$('voice').onclick = e => {
+  const on = e.target.classList.toggle('active');
+  e.target.textContent = on ? '🔊 Voice On' : '🔇 Voice Off';
+  if (!on) window.speechSynthesis?.cancel();
+};
+$('reset').onclick = () => { reset(); demoStart = performance.now(); };
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('active', x === b));
+});
+
+reset();
+requestAnimationFrame(tick);
+</script>
+<script src="muscle-model.js"></script>
+</body>
+</html>
