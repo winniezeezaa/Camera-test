@@ -286,3 +286,9 @@ drawStage = () => {
   const ring = $('ring'), gold = () => { if (ring.style.getPropertyValue('--c') !== '#22c55e') ring.style.setProperty('--c', '#e3ac4a'); };
   gold(); new MutationObserver(() => { if (ring.style.getPropertyValue('--c') === '#22d3ee') gold(); }).observe(ring, { attributes: true });
 })();
+
+// เอาข้อความ "กลับหน้าแรก" ออก เหลือแค่ปุ่ม Home
+document.querySelectorAll('a').forEach(a => {
+  a.childNodes.forEach(c => { if (c.nodeType === 3) c.textContent = c.textContent.replace('กลับหน้าแรก', ''); });
+  if (!a.textContent.trim() && !a.children.length) a.remove();
+});
