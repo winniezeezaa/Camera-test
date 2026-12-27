@@ -1,6 +1,6 @@
 // ใช้ human-muscle-figure.glb: แบ่งโซนกล้ามเนื้อจากตำแหน่ง แล้วดัดตามข้อต่อ
 (() => {
-const FILE = 'human-muscle-figure.glb?v=2';
+const FILE = 'human-muscle-figure.glb?v=3';
 // ข้อต่อของโมเดลใหม่ (ท่ากางแขนเล็กน้อย)
 Object.assign(REST, { hips: [0, .96, 0], chest: [0, 1.42, 0], head: [0, 1.68, 0] });
 for (const [n, s] of [['L', -1], ['R', 1]]) Object.assign(REST, {
@@ -8,7 +8,16 @@ for (const [n, s] of [['L', -1], ['R', 1]]) Object.assign(REST, {
   ['hp'+n]: [.10*s, .94, 0], ['kn'+n]: [.125*s, .50, 0], ['an'+n]: [.13*s, .12, -.02], ['to'+n]: [.14*s, .04, .13]
 });
 const oldRetarget = retarget;
-retarget = (w, m) => { const o = oldRetarget(w, m); for (const k in o.J) o.J[k] = vadd(o.J[k], [0, .04, 0]); return o; };
+retarget = (w, m) => {
+  const o = oldRetarget(w, m);
+  for (const k in o.J) o.J[k] = vadd(o.J[k], [0, .04, 0]);
+  for (const n of ['L', 'R']) {   // สควอทเท้าติดพื้น: ให้ฝ่าเท้าราบเสมอ หมุนได้แค่ทิศที่ปลายเท้าชี้
+    const an = o.J['an'+n], d = vsub(o.J['to'+n], an), ahead = vcross(o.across, [0, 1, 0]);
+    const h = vnorm(Math.hypot(d[0], d[2]) > .03 ? [d[0], 0, d[2]] : ahead), a = REST['an'+n], t = REST['to'+n];
+    o.J['to'+n] = vadd(vadd(an, h, Math.hypot(t[0]-a[0], t[2]-a[2])), [0, t[1]-a[1], 0]);
+  }
+  return o;
+};
 
 const step = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const blend = (a, b, t) => t <= 0 ? [a, a, 0] : t >= 1 ? [b, b, 0] : [a, b, t];
@@ -198,6 +207,8 @@ const oldPaint = paintModel;
 paintModel = () => {
   const all = parts;
   if (mode === 'muscles') parts = all.filter(p => p.muscle);
+  // โหมด Both: แสดงเฉพาะกระดูกส่วนลึก ไม่ให้โผล่ที่หัว ข้อมือ ข้อเท้า
+  if (mode === 'both') parts = all.filter(p => p.muscle || /^(torso|pelvis|upper|thigh)/.test(p.segment));
   oldPaint();
   parts = all;
 };
@@ -206,19 +217,13 @@ paintModel = () => {
 document.head.insertAdjacentHTML('beforeend', `<style>
   button { transition:transform .08s, filter .08s; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
   button.pressed { transform:scale(.9); filter:brightness(1.6); }
-  #voice:not(.active) { background:#3b1420; border-color:#ef4444; }
 </style>`);
 document.querySelectorAll('button').forEach(b => {
   b.addEventListener('pointerdown', () => b.classList.add('pressed'));
   for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, () => setTimeout(() => b.classList.remove('pressed'), 120));
 });
-// iPhone ยอมให้พูดเมื่อมีการพูดครั้งแรกจากการกดปุ่มเท่านั้น
-$('voice').addEventListener('click', () => {
-  const on = $('voice').classList.contains('active'), text = on ? '🔊 เปิดเสียงแล้ว' : '🔇 ปิดเสียงแล้ว';
-  if (on) speak('Voice on');
-  show('msg', text);
-  setTimeout(() => { if ($('msg').textContent === text) show('msg', ''); }, 2000);
-});
-$('demo').addEventListener('click', () => { if (demoOn) speak('Demo mode'); });
-$('start').addEventListener('click', () => speak('Starting camera'));
+// เอาเสียงพูดและปุ่มเสียงออก
+window.speechSynthesis?.cancel();
+speak = () => {};
+$('voice').remove();
 })();
