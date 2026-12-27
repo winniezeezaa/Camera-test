@@ -228,34 +228,6 @@ speak = () => {};
 $('voice').remove();
 })();
 
-// ---------- โทนสีดำ-ทอง ให้เข้ากับหน้าแรก ----------
-document.head.insertAdjacentHTML('beforeend', `<link href="https://fonts.googleapis.com/css2?family=Cinzel&display=swap" rel="stylesheet"><style>
-  body { background:#1e1c1c; color:#f3efe8; }
-  h1 { font:400 clamp(24px,5vw,40px) Cinzel,serif; background:none; color:#f3efe8; animation:none; text-transform:uppercase; padding:14px 0; border-block:2px solid #e8b45a; }
-  .sub { display:none; }
-  h3 { font-family:Cinzel,serif; color:#f3efe8; }
-  section { background:#262323; border:0; border-top:2px solid #e8b45a; border-radius:0; box-shadow:none; }
-  button, button.primary { background:transparent; color:#f3efe8; border:1px solid #f3efe8aa; border-radius:0; box-shadow:none; }
-  button.primary, button.active { background:#e8b45a; border-color:#e8b45a; color:#1e1c1c; }
-  .view { background:#151313; border-radius:0; }
-  .scan { display:none; }
-  .badge { border-color:#e8b45a; }
-  .ring { background:conic-gradient(var(--c) calc(var(--p)*1%),#3a3535 0); box-shadow:none; }
-  .ring[style*="#22d3ee"] { --c:#e8b45a !important; }
-  .ring > div { background:#262323; }
-  .stats div, .result { background:#302c2c; border-radius:0; color:#c9c2b6; }
-  .track { background:#3a3535; }
-  .note, .stats div { color:#c9c2b6; }
-  .home { display:inline-block; color:#e8b45a; margin-bottom:8px; }
-</style>`);
-document.body.insertAdjacentHTML('afterbegin', '<a class="home" href="index.html">กลับหน้าแรก</a>');
-for (const [id, text] of [['start', 'Start Camera'], ['flip', 'Flip Camera'], ['demo', 'Demo Mode'], ['reset', 'Reset']]) $(id).textContent = text;
-drawStage = () => {
-  g.clearRect(0, 0, 600, 800);
-  g.strokeStyle = '#e8b45a'; g.lineWidth = 2;
-  g.beginPath(); g.ellipse(300, 748, 190, 30, 0, 0, 7); g.stroke();
-};
-
 // ---------- ธีมใหม่: ดำ ทอง ให้เข้ากับหน้าแรก ----------
 (() => {
   document.head.insertAdjacentHTML('beforeend', `<link href="https://fonts.googleapis.com/css2?family=Cinzel&family=Raleway:wght@400;600&display=swap" rel="stylesheet"><style>
@@ -286,9 +258,3 @@ drawStage = () => {
   const ring = $('ring'), gold = () => { if (ring.style.getPropertyValue('--c') !== '#22c55e') ring.style.setProperty('--c', '#e3ac4a'); };
   gold(); new MutationObserver(() => { if (ring.style.getPropertyValue('--c') === '#22d3ee') gold(); }).observe(ring, { attributes: true });
 })();
-
-// เอาข้อความ "กลับหน้าแรก" ออก เหลือแค่ปุ่ม Home
-document.querySelectorAll('a').forEach(a => {
-  a.childNodes.forEach(c => { if (c.nodeType === 3) c.textContent = c.textContent.replace('กลับหน้าแรก', ''); });
-  if (!a.textContent.trim() && !a.children.length) a.remove();
-});
