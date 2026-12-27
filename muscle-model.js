@@ -1,6 +1,6 @@
 // ใช้ human-muscle-figure.glb: แบ่งโซนกล้ามเนื้อจากตำแหน่ง แล้วดัดตามข้อต่อ
 (() => {
-const FILE = 'human-muscle-figure.glb';
+const FILE = 'human-muscle-figure.glb?v=2';
 // ข้อต่อของโมเดลใหม่ (ท่ากางแขนเล็กน้อย)
 Object.assign(REST, { hips: [0, .96, 0], chest: [0, 1.42, 0], head: [0, 1.68, 0] });
 for (const [n, s] of [['L', -1], ['R', 1]]) Object.assign(REST, {
@@ -93,7 +93,8 @@ function boneSegment([x, y]) {
 function fit(seg) {
   const [a, b] = SEGMENTS[seg], from = frame(SK[a], SK[b], [1,0,0]), to = frame(REST[a], REST[b], [1,0,0]);
   const k = Math.hypot(...vsub(REST[b], REST[a])) / Math.hypot(...vsub(SK[b], SK[a]));
-  const turn = v => { let o = [0,0,0]; from.forEach((axis, i) => o = vadd(o, to[i], vdot(axis, v) * (i === 1 ? k : 1))); return o; };
+  const slim = seg === 'head' ? .84 : .88;
+  const turn = v => { let o = [0,0,0]; from.forEach((axis, i) => o = vadd(o, to[i], vdot(axis, v) * (i === 1 ? k : slim))); return o; };
   return { point: p => vadd(REST[a], turn(vsub(p, SK[a]))), normal: turn };
 }
 async function glb(file) {
@@ -136,69 +137,6 @@ async function loadBones() {
   });
 }
 
-// ---------- วาดลายกล้ามเนื้อด้านหลังลงบน texture (พิกัด: ระยะจากกลางลำตัว, ความสูง) ----------
-const BACK_MUSCLES = [   // [องศาเส้นใย, จุดขอบ..., เป็นเอ็น]
-  [90, [[0,1.17],[.035,1.08],[0,.98],[-.035,1.08]], true],
-  [85, [[.006,1.17],[.055,1.15],[.06,1.01],[.006,.98]]],
-  [60, [[.17,1.44],[.27,1.40],[.29,1.30],[.22,1.28],[.16,1.38]]],
-  [15, [[.07,1.35],[.17,1.40],[.19,1.30],[.09,1.28]]],
-  [-30, [[.004,1.53],[.06,1.47],[.17,1.43],[.07,1.35],[.004,1.18]]],
-  [40, [[.012,1.17],[.07,1.34],[.19,1.29],[.14,1.15],[.07,1.07],[.012,1.04]]],
-  [-50, [[.07,1.07],[.14,1.15],[.17,1.03],[.08,1.02]]],
-  [-40, [[.006,1.00],[.09,1.04],[.18,.97],[.17,.86],[.09,.81],[.01,.84]]],
-  [92, [[.02,.82],[.09,.81],[.12,.55],[.095,.51],[.055,.58]]],
-  [86, [[.093,.81],[.17,.83],[.18,.64],[.15,.52],[.123,.55]]],
-  [95, [[.065,.46],[.12,.47],[.122,.30],[.095,.27],[.07,.34]]],
-  [85, [[.125,.47],[.185,.43],[.175,.32],[.145,.27],[.127,.30]]],
-  [90, [[.11,.28],[.14,.28],[.14,.13],[.115,.13]], true],
-  [-55, [[.20,1.36],[.28,1.34],[.36,1.20],[.31,1.18]]],
-  [-60, [[.30,1.18],[.37,1.20],[.47,1.01],[.43,.99]]]
-];
-function backColour(x, y) {
-  let angle = 90, edge = .012, tendon = false;
-  for (const [deg, poly, t] of BACK_MUSCLES) {
-    let inside = false, d = 9;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [ax, ay] = poly[j], [bx, by] = poly[i], dx = bx - ax, dy = by - ay;
-      if ((ay > y) !== (by > y) && x < ax + dx * (y - ay) / dy) inside = !inside;
-      const u = clamp(((x - ax) * dx + (y - ay) * dy) / (dx*dx + dy*dy));
-      d = Math.min(d, Math.hypot(x - ax - u*dx, y - ay - u*dy));
-    }
-    if (inside) { angle = deg; edge = d; tendon = !!t; break; }
-  }
-  const r = angle * Math.PI / 180, across = x * Math.sin(r) - y * Math.cos(r);
-  const fibre = Math.sin(across * 850 + 2 * Math.sin(y * 40)) * .09 + Math.sin(across * 2100) * .05;
-  if (tendon || x < .006) return [222, 205, 190].map(c => c * (1 + fibre));
-  if (edge < .0035) return [205, 165, 155];
-  const light = .68 + .42 * step(0, .028, edge) + fibre;
-  return [168, 66, 68].map(c => c * light);
-}
-function paintBack({ pos, nor, uv, idx, cv, cx }, point) {
-  const image = cx.getImageData(0, 0, 2048, 2048), px = image.data;
-  for (let t = 0; t < idx.length; t += 3) {
-    const ids = [idx[t], idx[t+1], idx[t+2]];
-    if (ids.every(i => nor[i*3+2] > .2)) continue;
-    const q = ids.map(point), a = ids.map(i => [uv[i*2] * 2048, uv[i*2+1] * 2048]);
-    const det = (a[1][1]-a[2][1])*(a[0][0]-a[2][0]) + (a[2][0]-a[1][0])*(a[0][1]-a[2][1]);
-    if (!det) continue;
-    const xs = a.map(v => v[0]), ys = a.map(v => v[1]);
-    for (let v = Math.floor(Math.min(...ys)) - 1; v <= Math.max(...ys) + 1; v++)
-      for (let u = Math.floor(Math.min(...xs)) - 1; u <= Math.max(...xs) + 1; u++) {
-        const l0 = ((a[1][1]-a[2][1])*(u+.5-a[2][0]) + (a[2][0]-a[1][0])*(v+.5-a[2][1])) / det;
-        const l1 = ((a[2][1]-a[0][1])*(u+.5-a[2][0]) + (a[0][0]-a[2][0])*(v+.5-a[2][1])) / det, l = [l0, l1, 1 - l0 - l1];
-        if (Math.min(...l) < -.08 || u < 0 || v < 0 || u > 2047 || v > 2047) continue;
-        const mix3 = k => l[0]*q[0][k] + l[1]*q[1][k] + l[2]*q[2][k];
-        const x = Math.abs(mix3(0)), y = mix3(1), nz = l[0]*nor[ids[0]*3+2] + l[1]*nor[ids[1]*3+2] + l[2]*nor[ids[2]*3+2];
-        if (y > 1.54 || y < .12 || (x > .24 && y < .99)) continue;   // เว้นหัว มือ เท้า
-        const w = step(-.15, .45, -nz);
-        if (!w) continue;
-        const colour = backColour(x, y), o = (v * 2048 + u) * 4;
-        for (let k = 0; k < 3; k++) px[o+k] += (colour[k] - px[o+k]) * w;
-      }
-  }
-  cx.putImageData(image, 0, 0);
-}
-
 // shader ใหม่: ใช้ภาพ texture จริง แล้วย้อมสีเฉพาะมัดที่ทำงาน (c.z < 0 = ผิวที่มีลาย)
 setupShader = () => {
   const prog = gl.createProgram();
@@ -230,7 +168,6 @@ async function load() {
   try {
     const data = await glb(FILE), { pos, nor, uv, idx, cv } = data;
     const point = i => [pos[i*3] * .95, (pos[i*3+1] + .94) * .95, pos[i*3+2] * .95];
-    paintBack(data, point);
     const groups = {};
     for (let t = 0; t < idx.length; t += 3) {
       const ids = [idx[t], idx[t+1], idx[t+2]], pts = ids.map(point);
@@ -256,6 +193,14 @@ async function load() {
   } catch (e) { console.error(e); modelError = 'Cannot load ' + FILE; }
 }
 load();
+// โหมด Muscles: ซ่อนกระดูกทั้งหมด
+const oldPaint = paintModel;
+paintModel = () => {
+  const all = parts;
+  if (mode === 'muscles') parts = all.filter(p => p.muscle);
+  oldPaint();
+  parts = all;
+};
 
 // ---------- ปุ่มกดแล้วเห็นผล + เสียง ----------
 document.head.insertAdjacentHTML('beforeend', `<style>
