@@ -258,3 +258,22 @@ $('voice').remove();
   const ring = $('ring'), gold = () => { if (ring.style.getPropertyValue('--c') !== '#22c55e') ring.style.setProperty('--c', '#e3ac4a'); };
   gold(); new MutationObserver(() => { if (ring.style.getPropertyValue('--c') === '#22d3ee') gold(); }).observe(ring, { attributes: true });
 })();
+
+// ---------- ปุ่มมุมมน มีไอคอน ----------
+(() => {
+  document.head.insertAdjacentHTML('beforeend', `<style>
+  button, button.primary { border-radius:14px; }
+  .bar { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; max-width:460px; margin:12px auto; }
+  .bar button { display:flex; flex-direction:column; align-items:center; gap:8px; padding:16px 8px; }
+  .bar svg { width:24px; height:24px; fill:none; stroke:#e3ac4a; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+  .bar button.primary svg, .bar button.active svg { stroke:#1f1d1d; }
+  .badge { border-radius:999px; }
+  </style>`);
+  const icons = {
+    start: ['Start Camera', '<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/>'],
+    flip: ['Flip Camera', '<path d="M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4"/>'],
+    demo: ['Demo Mode', '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/>'],
+    reset: ['Reset', '<path d="M4 12a8 8 0 1 0 3-6.2L4 8M4 3v5h5"/>']
+  };
+  for (const [id, [label, path]] of Object.entries(icons)) $(id).innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg><span>${label}</span>`;
+})();
